@@ -25,6 +25,10 @@
   .tabs button { padding:3px 8px; font-size:12px; border-radius:999px; }
   .tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
   .tabs.dim button.on { background:transparent; color:var(--acc); }
+  .tabs button.addg { border-style:dashed; color:var(--acc); }
+  .tabs .gx { margin-left:4px; opacity:.7; }
+  .tabs input.newg { width:130px; padding:3px 8px; font-size:12px; border:1px solid var(--acc); border-radius:999px;
+    background:var(--bg); color:var(--text); }
   ul { list-style:none; margin:0; padding:0 0 8px; overflow-y:auto; flex:1; }
   li { display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto; column-gap:8px;
     padding:6px 12px; cursor:pointer; font-size:14px; }
@@ -212,14 +216,33 @@ function renderTabs(q) {
     if (g.name === S.tab) b.className = "on";
     b.onclick = () => { S.tab = g.name; save(); $("filter").value = ""; renderList();
       const first = g.items[0]; if (first && !g.items.some(x => x[0] === S.sym)) select(first[0]); };
+    if (!g.items.length && getTok()) {   // 空的分類可以刪除
+      const x = document.createElement("span"); x.className = "gx"; x.textContent = "✕"; x.title = "刪除這個空分類";
+      x.onclick = ev => { ev.stopPropagation(); deleteGroup(g.name); }; b.appendChild(x);
+    }
     box.appendChild(b);
   });
+  if (REPO) {
+    const add = document.createElement("button"); add.className = "addg"; add.textContent = "＋ 新增清單"; add.title = "新增一個自己的分類";
+    add.onclick = () => {
+      const inp = document.createElement("input"); inp.className = "newg"; inp.placeholder = "分類名稱，按 Enter"; inp.maxLength = 20;
+      add.replaceWith(inp); inp.focus();
+      inp.onkeydown = e => { if (e.key === "Enter") createGroup(inp.value); if (e.key === "Escape") renderList(); };
+      inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp && inp.isConnected) renderList(); }, 150);
+    };
+    box.appendChild(add);
+  }
   box.classList.toggle("dim", !!q);   // 搜尋時會找全部分類
 }
 function renderList() {
   const q = $("filter").value.trim().toLowerCase(), ul = $("list");
   ul.innerHTML = "";
   renderTabs(q);
+  const cur = WL.groups.find(g => g.name === S.tab);
+  if (!q && cur && !cur.items.length) {
+    const li = document.createElement("li"); li.className = "grp";
+    li.textContent = "這個分類還沒有股票。在上面的搜尋框輸入代號或名稱，按「＋ 加入」就會放進這裡。"; ul.appendChild(li);
+  }
   WL.groups.forEach(g => {
     if (!q && g.name !== S.tab) return;   // 沒有搜尋時只顯示目前分類
     const items = g.items.filter(([s, n]) => !q || s.toLowerCase().includes(q) || (n || "").toLowerCase().includes(q));
@@ -255,7 +278,8 @@ function renderList() {
     if (!DIR) { loadDir().then(() => { if ($("filter").value.trim().toLowerCase() === q) renderList(); }); }
     const cands = addCandidates($("filter").value.trim());
     if (cands.length) {
-      const h = document.createElement("li"); h.className = "grp"; h.textContent = "加入新股票"; ul.appendChild(h);
+      const h = document.createElement("li"); h.className = "grp";
+      h.textContent = FIXED.includes(S.tab) ? "加入新股票（台股放觀察中、美股放美股）" : `加入新股票（加到「${S.tab}」）`; ul.appendChild(h);
       cands.forEach(([s, n]) => {
         const li = document.createElement("li"); li.className = "add";
         li.innerHTML = `<span class="nm"></span><span class="go">＋ 加入</span><span class="cd"></span>`;
@@ -353,8 +377,39 @@ async function removeSym(sym) {
   } catch (e) { note(e.message); }
 }
 
+const FIXED = ["每週分析結果", "指數"];   // 這兩類不放手動加入的股票
+function addTarget(sym) {   // 加到目前所在的分類；分析結果、指數頁籤時照市場放
+  if (sym.startsWith("^")) return "指數";
+  if (S.tab && !FIXED.includes(S.tab) && !(S.tab === "台股" && !isTW(sym)) && !(S.tab === "美股" && isTW(sym))) return S.tab;
+  return isTW(sym) ? "觀察中" : "美股";
+}
+async function createGroup(name) {
+  name = name.trim().slice(0, 20);
+  if (!name) return;
+  if (WL.groups.some(g => g.name === name)) { S.tab = name; save(); renderList(); return; }
+  if (!getTok()) {
+    window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent("新增分類：" + name)}` +
+      `&body=${encodeURIComponent("按下方「Create」送出後，約 1 分鐘會出現新分類。")}`, "_blank", "noopener");
+    note(`在 GitHub 按「Create」送出後，約 1 分鐘會出現「${name}」分類（重新整理網頁）。`); return;
+  }
+  try {
+    await editWatchlist(wl => { if (wl.groups.some(g => g.name === name)) return false;
+      const i = wl.groups.findIndex(g => g.name === "指數"); wl.groups.splice(i < 0 ? wl.groups.length : i, 0, { name, items: [] });
+      return true; }, `新增分類：${name}`);
+    const i = WL.groups.findIndex(g => g.name === "指數"); WL.groups.splice(i < 0 ? WL.groups.length : i, 0, { name, items: [] });
+    S.tab = name; save(); renderList(); note(`已新增「${name}」分類。在這個分類下搜尋並加入股票，就會放進來。`);
+  } catch (e) { note(e.message); }
+}
+async function deleteGroup(name) {
+  try {
+    await editWatchlist(wl => { const n = wl.groups.length; wl.groups = wl.groups.filter(g => !(g.name === name && !g.items.length));
+      return wl.groups.length !== n; }, `刪除分類：${name}`);
+    WL.groups = WL.groups.filter(g => g.name !== name); S.tab = null; save(); renderList(); note(`已刪除「${name}」分類。`);
+  } catch (e) { note(e.message); }
+}
+
 function requestAdd(sym, name, li) {
-  const group = sym.startsWith("^") ? "指數" : "新增清單";
+  const group = addTarget(sym);
   const nm = /代號$/.test(name) ? "" : name;
   if (getTok()) { addSym(sym, nm, group, li); return; }
   const title = `加入自選：${sym}${nm ? " " + nm : ""} | ${group}`;

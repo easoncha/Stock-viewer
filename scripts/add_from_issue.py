@@ -1,5 +1,5 @@
 """由 GitHub Issue 標題把股票加進 watchlist.json。
-標題格式：加入自選：2317.TW 鴻海 | 新增清單   （名稱、分類可省略）"""
+標題格式：加入自選：2317.TW 鴻海 | 觀察中   （名稱、分類可省略）"""
 import json
 import re
 import sys
@@ -8,7 +8,22 @@ from pathlib import Path
 WL = Path(__file__).resolve().parent.parent / "watchlist.json"
 
 
+def new_group(name):
+    wl = json.loads(WL.read_text(encoding="utf-8"))
+    if any(g["name"] == name for g in wl["groups"]):
+        print(f"分類「{name}」已存在")
+        return
+    i = next((i for i, g in enumerate(wl["groups"]) if g["name"] == "指數"), len(wl["groups"]))
+    wl["groups"].insert(i, {"name": name, "items": []})
+    WL.write_text(json.dumps(wl, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"已新增分類「{name}」")
+
+
 def main(title):
+    g = re.match(r"\s*新增分類[:：]\s*(.{1,20}?)\s*$", title)
+    if g:
+        new_group(g.group(1))
+        return
     m = re.match(r"\s*加入自選[:：]\s*([\^A-Za-z0-9.=\-]+)\s*([^|]*?)\s*(?:\|\s*(.+?))?\s*$", title)
     if not m:
         sys.exit(f"標題格式不對：{title}")
@@ -20,7 +35,7 @@ def main(title):
         print(f"{sym} 已在清單裡")
         return
     if not group:
-        group = "指數" if sym.startswith("^") else "新增清單"
+        group = "指數" if sym.startswith("^") else "觀察中" if sym.endswith((".TW", ".TWO")) else "美股"
     g = next((g for g in wl["groups"] if g["name"] == group), None)
     if g is None:
         g = {"name": group, "items": []}
