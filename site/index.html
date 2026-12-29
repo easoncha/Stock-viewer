@@ -765,7 +765,7 @@ async function drawPlan() {
   const db = P.debt;
   yel.push(["非金融股負債比超過 70%", P.fin ? "na" : !db ? "miss" : db.ratio > 70 ? "yellow" : "ok",
     P.fin ? "金融股不適用" : db ? `負債比 ${db.ratio}%（${db.period}）` : "沒有負債資料"]);
-  const ev = P.event;
+  const ev = P.event && { ...P.event, days: Math.round((new Date(P.event.date + "T00:00:00") - new Date(new Date().toDateString())) / 864e5) };
   yel.push(["兩週內有財報或法說會", !ev ? "miss" : ev.days >= 0 && ev.days <= 14 ? "yellow" : "ok", ev ? `${ev.kind} ${ev.date}（${ev.days} 天後）` : "沒有日期"]);
   yel.push(["所屬產業已佔總資產逾 50%", "miss", "網站沒有你的持股，請在持股程式的「資產配置」確認"]);
   yel.push(["PEG 1.5–2，或預估獲利零成長、衰退", fw.eps == null || fw.growth == null ? "miss" : fwLoss || noGrow || (peg != null && peg >= 1.5 && peg <= 2) ? "yellow" : "ok",

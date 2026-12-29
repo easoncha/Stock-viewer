@@ -87,6 +87,9 @@ def _codes(rows):
     return codes, len(rows), list(rows[0].keys())[:6] if rows else []
 
 
+PLAN_V = 2
+
+
 def tw_alerts():
     """{類別: {市場: set(代號) 或 None（抓不到）}}"""
     out = {}
@@ -241,15 +244,19 @@ def build(symbols, industries, prev):
     """symbols: [(代號, 最新收盤)]；prev：前一次的 plan.json（可用就沿用）"""
     now = datetime.now(timezone.utc)
     items = {}
-    fresh = prev and prev.get("updated") and \
+    fresh = prev and prev.get("v") == PLAN_V and prev.get("updated") and \
         now - datetime.fromisoformat(prev["updated"]) < timedelta(hours=18)
-    alerts = None
+    # 警示名單每次都重抓（每天會變、只要幾個請求）
+    alerts = tw_alerts() if any(s.endswith((".TW", ".TWO")) for s, _ in symbols) else None
+    def mark(sym, rec):
+        if alerts is not None and sym.endswith((".TW", ".TWO")):
+            code, mkt = sym.split(".")[0], ("TWO" if sym.endswith(".TWO") else "TW")
+            rec["alerts"] = {k: (None if v.get(mkt) is None else code in v[mkt]) for k, v in alerts.items()}
     for sym, last in symbols:
         if fresh and sym in prev.get("items", {}):
             items[sym] = prev["items"][sym]
+            mark(sym, items[sym])
             continue
-        if alerts is None and sym.endswith((".TW", ".TWO")):
-            alerts = tw_alerts()
         rec = {"fin": industries.get(sym) in FIN_INDUSTRIES}
         try:
             y, tk = yahoo_part(sym)
@@ -267,9 +274,7 @@ def build(symbols, industries, prev):
                         print(f"  {sym} {key} 失敗：{e}", file=sys.stderr)
                 rec.update(tw_flows(code))
                 rec["event"] = tw_next_report()
-                if alerts is not None:
-                    mkt = "TWO" if sym.endswith(".TWO") else "TW"
-                    rec["alerts"] = {k: (None if v.get(mkt) is None else code in v[mkt]) for k, v in alerts.items()}
+                mark(sym, rec)
             else:
                 rec.update(us_part(sym, tk))
         except Exception as e:
@@ -278,7 +283,8 @@ def build(symbols, industries, prev):
         f = rec.get("fwd") or {}
         print(f"  規劃 {sym:<10} 預估EPS {f.get('eps')} 成長 {f.get('growth')}%  營收 {rec.get('rev', {}).get('yoy3m')}%"
               f"  負債比 {rec.get('debt', {}).get('ratio')}%  事件 {rec.get('event', {}).get('date')}  警示 {rec.get('alerts')}")
-    return {"updated": now.isoformat(timespec="seconds") if not fresh else prev["updated"], "items": items}
+    return {"v": PLAN_V, "updated": now.isoformat(timespec="seconds") if not fresh else prev["updated"],
+            "alerts_checked": now.isoformat(timespec="seconds"), "items": items}
 
 
 def load_prev():
