@@ -23,10 +23,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   build:
     # Issue 只接受 repo 擁有者開的「加入自選」，其他人開的不處理
@@ -69,6 +65,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # 只有部署要排隊；抓資料、加入自選可以同時進行，不會被取消
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
