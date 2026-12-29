@@ -37,6 +37,17 @@
   li.sent .go { color:var(--muted); }
   .up { color:var(--up); } .down { color:var(--down); }
   .us-up { color:var(--down); } .us-down { color:var(--up); }  /* 美股：綠漲紅跌 */
+  .tokbox { display:none; padding:8px 12px; border-top:1px solid var(--line); font-size:12px; line-height:1.5; }
+  .tokbox.show { display:block; }
+  .tokbox input { width:100%; margin:6px 0; padding:5px 7px; border:1px solid var(--line); border-radius:6px;
+    background:var(--bg); color:var(--text); font-size:12px; }
+  .tokbox .row { display:flex; gap:6px; align-items:center; }
+  .tokbox a, .sfoot2 a { color:var(--acc); text-decoration:none; font-size:12px; }
+  .sfoot2 { padding:0 12px 8px; }
+  li .x { display:none; grid-column:2; grid-row:1 / span 2; align-self:center; border:none; padding:0 2px;
+    color:var(--muted); background:none; }
+  body.tok li:hover .x { display:block; }
+  body.tok li:hover .px, body.tok li:hover .ch { display:none; }
   .sfoot { padding:8px 12px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; line-height:1.5; }
   main { flex:1; display:flex; flex-direction:column; min-width:0; }
   .bar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line); }
@@ -72,7 +83,14 @@
     <div class="shead"><b>自選清單</b><a id="edit" target="_blank" rel="noopener" title="到 GitHub 編輯 watchlist.json">編輯清單</a></div>
     <input class="filter" id="filter" placeholder="搜尋或加入股票（代號、名稱）">
     <ul id="list"></ul>
+    <div class="tokbox" id="tokbox">
+      <div>貼上 GitHub 金鑰後，加入、移除股票都會直接完成，不用另開 GitHub 頁面。金鑰只存在這個瀏覽器。</div>
+      <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off">
+      <div class="row"><button id="tokSave">儲存</button><button id="tokDel">清除金鑰</button>
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">建立金鑰</a></div>
+    </div>
     <div class="sfoot" id="foot"></div>
+    <div class="sfoot2"><a id="tokLink" href="#">🔑 GitHub 金鑰</a></div>
   </aside>
   <main>
     <div class="bar">
@@ -151,11 +169,13 @@ function renderList() {
       const li = document.createElement("li");
       li.dataset.s = s;
       if (s === S.sym) li.className = "on";
-      li.innerHTML = `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span>`;
+      li.innerHTML = `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span><button class="x" title="從自選移除">✕</button>`;
+      li.querySelector(".x").onclick = ev => { ev.stopPropagation(); removeSym(s); };
+      if (!QUOTES[s]) li.querySelector(".ch").textContent = "資料更新中…";
       li.querySelector(".nm").textContent = n || (QUOTES[s] && QUOTES[s].name) || s;
       li.querySelector(".px").textContent = fmt(qt.last, digits(qt.last));
       li.querySelector(".cd").textContent = code(s);
-      li.querySelector(".ch").textContent = c.p || "";
+      if (QUOTES[s]) li.querySelector(".ch").textContent = c.p || "";
       li.onclick = () => { select(s); if (window.innerWidth < 760) { S.side = false; applyUI(); } };
       ul.appendChild(li);
     });
@@ -196,9 +216,76 @@ function addCandidates(q) {
   if (/^\^[A-Z0-9]{2,10}$/.test(Q) && !inList(Q)) out.push([Q, "指數代號"]);
   return out;
 }
+// ---------- 直接改 GitHub 上的 watchlist.json（需要金鑰） ----------
+const TOKKEY = "kanpan_token";
+const getTok = () => { try { return localStorage.getItem(TOKKEY) || ""; } catch (e) { return ""; } };
+function b64dec(b) { return new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, "")), c => c.charCodeAt(0))); }
+function b64enc(t) { const u = new TextEncoder().encode(t); let s = ""; u.forEach(x => s += String.fromCharCode(x)); return btoa(s); }
+async function editWatchlist(fn, message) {
+  const url = `https://api.github.com/repos/${REPO}/contents/watchlist.json`;
+  const h = { Authorization: `Bearer ${getTok()}`, Accept: "application/vnd.github+json" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await fetch(url + "?ref=main", { headers: h, cache: "no-store" });
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("金鑰無效或沒有這個 repo 的寫入權限");
+    if (!r.ok) throw new Error("讀取清單失敗（" + r.status + "）");
+    const f = await r.json(), wl = JSON.parse(b64dec(f.content));
+    if (!fn(wl)) return wl;
+    const put = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({
+      message, sha: f.sha, branch: "main", content: b64enc(JSON.stringify(wl, null, 2) + "\n") }) });
+    if (put.ok) return wl;
+    if (put.status !== 409) throw new Error("寫入失敗（" + put.status + "）");  // 409：剛好有別的更新，重讀一次
+  }
+  throw new Error("寫入失敗，請稍後再試");
+}
+function note(msg) { $("foot").dataset.msg = msg; showFoot(); }
+let pollTimer = null;
+function pollFor(sym) {   // 等 GitHub 抓好新股票的資料，抓好就自動顯示
+  clearInterval(pollTimer);
+  let n = 0;
+  pollTimer = setInterval(async () => {
+    if (++n > 16) { clearInterval(pollTimer); return; }
+    try {
+      const idx = await fetch("data/index.json", { cache: "no-store" }).then(r => r.json());
+      const q = idx.quotes.find(x => x.symbol === sym);
+      if (q) { clearInterval(pollTimer); UPDATED = idx.updated; idx.quotes.forEach(x => QUOTES[x.symbol] = x);
+               note(`${code(sym)} 資料已更新。`); renderList(); if (S.sym === sym) select(sym); }
+    } catch (e) {}
+  }, 30000);
+}
+async function addSym(sym, name, group, li) {
+  li.classList.add("sent"); li.querySelector(".go").textContent = "加入中…";
+  try {
+    await editWatchlist(wl => {
+      if (wl.groups.some(g => g.items.some(x => x[0] === sym))) return false;
+      let g = wl.groups.find(x => x.name === group);
+      if (!g) { g = { name: group, items: [] }; const i = wl.groups.findIndex(x => x.name === "指數");
+                wl.groups.splice(i < 0 ? wl.groups.length : i, 0, g); }
+      g.items.push([sym, name]); return true;
+    }, `加入自選：${sym}${name ? " " + name : ""}`);
+    let g = WL.groups.find(x => x.name === group);
+    if (!g) { g = { name: group, items: [] }; WL.groups.push(g); }
+    if (!inList(sym)) g.items.push([sym, name]);
+    $("filter").value = ""; renderList();
+    note(`已加入 ${name || sym}，約 3 分鐘後會有 K 線資料，好了會自動顯示。`);
+    pollFor(sym);
+  } catch (e) { li.classList.remove("sent"); li.querySelector(".go").textContent = "＋ 加入"; note(e.message); }
+}
+async function removeSym(sym) {
+  try {
+    await editWatchlist(wl => { let hit = false;
+      wl.groups.forEach(g => { const n = g.items.length; g.items = g.items.filter(x => x[0] !== sym); hit = hit || g.items.length !== n; });
+      return hit; }, `移除自選：${sym}`);
+    WL.groups.forEach(g => g.items = g.items.filter(x => x[0] !== sym));
+    note(`已移除 ${nameOf(sym)}。`);
+    if (S.sym === sym) { const all = WL.groups.flatMap(g => g.items.map(x => x[0])); if (all.length) select(all[0]); }
+    renderList();
+  } catch (e) { note(e.message); }
+}
+
 function requestAdd(sym, name, li) {
   const group = isTW(sym) ? "觀察中" : sym.startsWith("^") ? "指數" : "美股";
   const nm = /代號$/.test(name) ? "" : name;
+  if (getTok()) { addSym(sym, nm, group, li); return; }
   const title = `加入自選：${sym}${nm ? " " + nm : ""} | ${group}`;
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(title)}` +
     `&body=${encodeURIComponent("按下方「Create」送出後，約 3 分鐘會出現在網站的自選清單。")}`, "_blank", "noopener");
@@ -373,6 +460,15 @@ $("clear").onclick = () => { delete S.lines[S.sym]; save(); drawLines(); };
 $("theme").onclick = () => { S.dark = !S.dark; save(); applyUI(); draw(); };
 $("toggle").onclick = () => { S.side = !S.side; S.sideSet = true; save(); applyUI(); };
 $("filter").oninput = renderList;
+function applyTok() { document.body.classList.toggle("tok", !!getTok());
+  $("tokLink").textContent = getTok() ? "🔑 GitHub 金鑰（已設定）" : "🔑 設定 GitHub 金鑰（加入不用另開頁面）"; }
+$("tokLink").onclick = e => { e.preventDefault(); $("tokbox").classList.toggle("show"); };
+$("tokSave").onclick = () => { const v = $("tok").value.trim(); if (!v) return;
+  try { localStorage.setItem(TOKKEY, v); } catch (e) {} $("tok").value = ""; $("tokbox").classList.remove("show");
+  applyTok(); note("金鑰已儲存。之後加入、移除股票會直接完成。"); };
+$("tokDel").onclick = () => { try { localStorage.removeItem(TOKKEY); } catch (e) {} applyTok(); note("已清除金鑰。"); };
+applyTok();
+if (!REPO) document.querySelector(".sfoot2").style.display = "none";
 // 鍵盤 ↑↓ 切換清單上的上一檔／下一檔（在輸入框打字時不作用）
 document.addEventListener("keydown", e => {
   if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;

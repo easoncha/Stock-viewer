@@ -45,6 +45,7 @@ jobs:
         env:
           TITLE: ${{ github.event.issue.title }}
         run: |
+          git pull --rebase origin main
           python scripts/add_from_issue.py "$TITLE"
           if ! git diff --quiet; then
             git config user.name "github-actions[bot]"
@@ -52,6 +53,8 @@ jobs:
             git commit -am "$TITLE"
             git push
           fi
+      - name: 取得最新清單
+        run: git pull --rebase origin main || true
       - run: pip install yfinance
       - run: python scripts/fetch.py
       - run: cp watchlist.json site/
