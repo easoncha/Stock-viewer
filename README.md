@@ -4,7 +4,7 @@
 
 - 網頁：`site/index.html`（圖表用 TradingView 開源的 Lightweight Charts）
 - 合理區間：`site/fair.json`（手動更新，註明估算日期）
-- 清單訊號：`scripts/fetch.py` 的 `signals()`（季線上下、近 3 日 MACD 交叉、KD > 80 過熱／< 20 低檔）
+- 清單訊號：`scripts/fetch.py` 的 `signals()`（季線上下、近 3 日 MACD 交叉、KD > 80 過熱、連續 3 天以上 > 80 高檔鈍化／< 20 低檔）
 - 自選清單：`watchlist.json`（改完存檔，幾分鐘後網站就會更新）
   - 也可以在網站左上搜尋框打代號或名稱 →「＋ 加入」→ 在 GitHub 按 Create，約 3 分鐘後出現（只接受 repo 擁有者開的 Issue）
   - 台股上市：`2330.TW`；上櫃：`3491.TWO`；美股：`NVDA`；指數：`^TWII`、`^GSPC`

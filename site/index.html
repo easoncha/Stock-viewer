@@ -199,7 +199,7 @@ function renderList() {
       if (qt.signals && qt.signals.length) {
         const sg = document.createElement("span"); sg.className = "sg";
         qt.signals.forEach(t => { const i = document.createElement("i"); i.textContent = t;
-          if (t === "KD過熱") i.className = "hot"; sg.appendChild(i); });
+          if (t === "KD過熱" || t === "高檔鈍化") i.className = "hot"; sg.appendChild(i); });
         li.appendChild(sg);
       }
       li.onclick = () => { select(s); if (window.innerWidth < 760) { S.side = false; applyUI(); } };
