@@ -119,6 +119,8 @@
   .ana.min .ah span:not(.tg) { display:none; }
   .ana.min .ab { display:none; }
   .ana .ab { padding:8px 10px 10px; }
+  .ana .pl .dt { color:var(--muted); font-size:11px; padding:1px 0 0 20px; }
+  .ana .pl td:first-child { white-space:normal; }
   .ana .pl h4 { margin:10px 0 4px; font-size:12px; color:var(--text); }
   .ana .pl .lk a { color:var(--acc); text-decoration:none; }
   .ana .pl .ft { color:var(--muted); font-size:11px; margin:10px 0 0; }
@@ -746,8 +748,10 @@ async function drawPlan() {
   const rv = P.rev;
   red.push(["近 3 個月營收年減逾 20%", !rv || rv.yoy3m == null ? "miss" : rv.yoy3m < -20 ? "red" : "ok",
     rv && rv.yoy3m != null ? `${rv.period} 年增 ${sp(rv.yoy3m)}` + (rv.latest_yoy != null ? `（最新一個月 ${sp(rv.latest_yoy)}）` : "") : "沒有營收資料"]);
-  red.push(["PEG 大於 2", peg == null ? (fw.eps && fw.growth != null && fw.growth <= 0 ? "ok" : "miss") : peg > 2 ? "red" : "ok",
-    peg != null ? `PEG ${peg.toFixed(2)}` : fw.eps && fw.growth != null && fw.growth <= 0 ? "預估獲利零成長或衰退（見黃燈）" : "沒有預估 EPS"]);
+  const fwLoss = fw.eps != null && fw.eps <= 0, noGrow = fw.eps > 0 && fw.growth != null && fw.growth <= 0;
+  red.push(["PEG 大於 2", peg != null ? (peg > 2 ? "red" : "ok") : fwLoss || noGrow ? "na" : "miss",
+    peg != null ? `PEG ${peg.toFixed(2)}` : fwLoss ? `預估明年仍虧損（EPS ${fmt(fw.eps, 2)}），PEG 算不出來` :
+    noGrow ? "預估獲利零成長或衰退，PEG 算不出來（見黃燈）" : "沒有預估 EPS"]);
   if (tw) {
     const al = P.alerts;
     const hits = al ? Object.keys(al).filter(k => al[k]) : [], miss = !al || Object.values(al).some(v => v == null);
@@ -764,8 +768,8 @@ async function drawPlan() {
   const ev = P.event;
   yel.push(["兩週內有財報或法說會", !ev ? "miss" : ev.days >= 0 && ev.days <= 14 ? "yellow" : "ok", ev ? `${ev.kind} ${ev.date}（${ev.days} 天後）` : "沒有日期"]);
   yel.push(["所屬產業已佔總資產逾 50%", "miss", "網站沒有你的持股，請在持股程式的「資產配置」確認"]);
-  yel.push(["PEG 1.5–2，或預估獲利零成長、衰退", !fw.eps || fw.growth == null ? "miss" : fw.growth <= 0 || (peg != null && peg >= 1.5 && peg <= 2) ? "yellow" : "ok",
-    fw.growth == null ? "沒有預估成長率" : `預估成長 ${sp(fw.growth)}` + (peg != null ? `，PEG ${peg.toFixed(2)}` : "")]);
+  yel.push(["PEG 1.5–2，或預估獲利零成長、衰退", fw.eps == null || fw.growth == null ? "miss" : fwLoss || noGrow || (peg != null && peg >= 1.5 && peg <= 2) ? "yellow" : "ok",
+    fw.growth == null ? "沒有預估成長率" : fwLoss ? "預估明年仍虧損" : `預估成長 ${sp(fw.growth)}` + (peg != null ? `，PEG ${peg.toFixed(2)}` : "")]);
   const nRed = red.filter(x => x[1] === "red").length, nYel = yel.filter(x => x[1] === "yellow").length;
   const missRed = red.filter(x => x[1] === "miss").map(x => x[0]);
   let verdict, vc;
@@ -796,14 +800,14 @@ async function drawPlan() {
   if (P.inst5) mk.push(["三大法人（近 5 日）", `外資 ${fmt(P.inst5.外資, 0)}、投信 ${fmt(P.inst5.投信, 0)}、自營商 ${fmt(P.inst5.自營商, 0)} 張`]);
   if (P.margin5) mk.push(["融資（近 5 日）", `${P.margin5.change >= 0 ? "增加" : "減少"} ${fmt(Math.abs(P.margin5.change), 0)} 張，餘額 ${fmt(P.margin5.balance, 0)} 張`]);
   const icon = { red: "🔴", yellow: "🟡", ok: "✅", na: "➖", miss: "⚪" };
-  const rows = arr => arr.map(([k, st, v]) => `<tr><td>${icon[st]} ${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const rows = arr => arr.map(([k, st, v]) => `<tr><td colspan="2">${icon[st]} ${esc(k)}<div class="dt">${esc(v)}</div></td></tr>`).join("");
   const kv = arr => arr.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   const news = tw ? [["Yahoo 新聞", `https://tw.stock.yahoo.com/quote/${sym}/news`], ["公開資訊觀測站", "https://mops.twse.com.tw/mops/web/t05st01"]]
                   : [["Yahoo Finance 新聞", `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/news`], ["SEC 公告", `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&ticker=${encodeURIComponent(sym)}`]];
   box.innerHTML = `<div class="ah"><b>🧭 依規劃分析</b><span>${esc(PLAN.updated ? new Date(PLAN.updated).toLocaleDateString("zh-TW") : "")}</span><span class="tg">關閉 ✕</span></div>` +
     `<div class="ab pl"><div class="vd ${vc}">${esc(verdict)}</div>` +
     `<h4>估值（預估本益比與 PEG）</h4><table>${kv([
-      ["預估 EPS", fw.eps ? `${fmt(fw.eps, 2)}（成長 ${sp(fw.growth)}${fw.analysts ? `，${fw.analysts} 位分析師` : ""}）` : "缺資料"],
+      ["預估 EPS", fw.eps != null ? `${fmt(fw.eps, 2)}（成長 ${sp(fw.growth)}${fw.analysts ? `，${fw.analysts} 位分析師` : ""}）` : "缺資料"],
       ["預估本益比", fpe ? `${fpe.toFixed(1)} 倍；預估下修 30% 時 ${fpe30.toFixed(1)} 倍` : "缺資料"],
       ["PEG", peg ? peg.toFixed(2) : "—"],
       ["來源", fw.src ? `${fw.src}，${fw.date}${stale ? "（超過 3 個月，偏舊）" : ""}` : "—"]])}</table>` +

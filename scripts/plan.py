@@ -35,35 +35,78 @@ def _num(v):
 
 
 # ---------- 處置、注意、全額交割（台股） ----------
-ALERT_SOURCES = {
-    "處置股": ["https://openapi.twse.com.tw/v1/announcement/punish",
-              "https://www.tpex.org.tw/openapi/v1/tpex_disposal_information"],
-    "注意股": ["https://openapi.twse.com.tw/v1/announcement/notice",
-              "https://www.tpex.org.tw/openapi/v1/tpex_trading_warning_information"],
-    "全額交割股": ["https://openapi.twse.com.tw/v1/exchangeReport/TWT85U"],
+ALERT_SOURCES = {   # 類別: {市場: [來源（依序試，第一個成功的就用）]}
+    "處置股": {"TW": ["https://openapi.twse.com.tw/v1/announcement/punish",
+                      "https://www.twse.com.tw/rwd/zh/announcement/punish?response=json", "swag:TW:處置"],
+              "TWO": ["https://www.tpex.org.tw/openapi/v1/tpex_disposal_information", "swag:TWO:處置"]},
+    "注意股": {"TW": ["https://openapi.twse.com.tw/v1/announcement/notice",
+                      "https://www.twse.com.tw/rwd/zh/announcement/notice?response=json", "swag:TW:注意"],
+              "TWO": ["https://www.tpex.org.tw/openapi/v1/tpex_trading_warning_information", "swag:TWO:注意"]},
+    "全額交割股": {"TW": ["https://openapi.twse.com.tw/v1/exchangeReport/TWT85U", "swag:TW:全額交割"],
+                  "TWO": ["swag:TWO:全額交割", "swag:TWO:變更交易"]},
 }
+SWAGGER = {"TW": ("https://openapi.twse.com.tw/v1/swagger.json", "https://openapi.twse.com.tw/v1"),
+           "TWO": ("https://www.tpex.org.tw/openapi/swagger.json", "https://www.tpex.org.tw/openapi/v1")}
 CODE_KEYS = ("Code", "SecuritiesCompanyCode", "證券代號", "股票代號", "代號", "CompanyCode")
+_swag = {}
+
+
+def _swagger_url(mkt, word):
+    """在交易所 OpenAPI 說明檔裡找摘要含關鍵字的路徑。"""
+    if mkt not in _swag:
+        try:
+            spec, base = SWAGGER[mkt]
+            paths = _get(spec).get("paths", {})
+            _swag[mkt] = [(base + pth, " ".join(str(op.get("summary", "")) + str(op.get("description", ""))
+                                               for op in v.values() if isinstance(op, dict)))
+                          for pth, v in paths.items()]
+        except Exception as e:
+            print(f"  警示清單 {mkt} 說明檔抓取失敗：{e}", file=sys.stderr)
+            _swag[mkt] = []
+    hits = [u for u, txt in _swag[mkt] if word in txt]
+    if hits:
+        print(f"  警示清單 {mkt} 說明檔找到「{word}」：{hits[:3]}")
+    return hits[0] if hits else None
+
+
+def _codes(rows):
+    codes = set()
+    if isinstance(rows, dict) and "data" in rows:   # www.twse.com.tw 的 fields/data 格式
+        f = rows.get("fields") or []
+        i = next((j for j, k in enumerate(f) if "代號" in str(k)), None)
+        if i is None:
+            raise ValueError(f"找不到代號欄 {f}")
+        return {str(r[i]).strip() for r in rows["data"] if len(r) > i}, len(rows["data"]), f[:6]
+    if not isinstance(rows, list):
+        raise ValueError("格式不是清單")
+    for r in rows:
+        for k in CODE_KEYS:
+            if r.get(k):
+                codes.add(str(r[k]).strip())
+                break
+    return codes, len(rows), list(rows[0].keys())[:6] if rows else []
 
 
 def tw_alerts():
-    """{類別: set(代號) 或 None（抓不到）}"""
+    """{類別: {市場: set(代號) 或 None（抓不到）}}"""
     out = {}
-    for kind, urls in ALERT_SOURCES.items():
-        codes, ok = set(), False
-        for u in urls:
-            try:
-                rows = _get(u)
-                ok = True
-                for r in rows if isinstance(rows, list) else []:
-                    for k in CODE_KEYS:
-                        if r.get(k):
-                            codes.add(str(r[k]).strip())
-                            break
-                print(f"  警示清單 {kind} {u.split('/')[-1]}：{len(rows) if isinstance(rows, list) else '?'} 筆"
-                      + (f"（欄位 {list(rows[0].keys())[:6]}）" if isinstance(rows, list) and rows else ""))
-            except Exception as e:
-                print(f"  警示清單 {kind} {u} 抓取失敗：{e}", file=sys.stderr)
-        out[kind] = codes if ok else None
+    for kind, mk in ALERT_SOURCES.items():
+        out[kind] = {}
+        for mkt, urls in mk.items():
+            got = None
+            for u in urls:
+                if u.startswith("swag:"):
+                    _, m, w = u.split(":")
+                    u = _swagger_url(m, w)
+                    if not u:
+                        continue
+                try:
+                    got, n, cols = _codes(_get(u))
+                    print(f"  警示清單 {kind} {mkt} {u.split('/')[-1]}：{n} 筆（欄位 {cols}）")
+                    break
+                except Exception as e:
+                    print(f"  警示清單 {kind} {mkt} {u} 抓取失敗：{e}", file=sys.stderr)
+            out[kind][mkt] = got
     return out
 
 
@@ -225,7 +268,8 @@ def build(symbols, industries, prev):
                 rec.update(tw_flows(code))
                 rec["event"] = tw_next_report()
                 if alerts is not None:
-                    rec["alerts"] = {k: (None if v is None else code in v) for k, v in alerts.items()}
+                    mkt = "TWO" if sym.endswith(".TWO") else "TW"
+                    rec["alerts"] = {k: (None if v.get(mkt) is None else code in v[mkt]) for k, v in alerts.items()}
             else:
                 rec.update(us_part(sym, tk))
         except Exception as e:
