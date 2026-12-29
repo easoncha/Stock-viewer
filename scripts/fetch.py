@@ -10,6 +10,7 @@ from pathlib import Path
 
 import urllib.request
 
+import pandas as pd
 import yfinance as yf
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,6 +80,23 @@ def tw_industries():
     return out
 
 
+def tw_directory():
+    """全部上市、上櫃股票與 ETF 的代號和名稱，給網頁搜尋用"""
+    out = []
+    for url, kc, kn, suf in [
+        ("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", "Code", "Name", ".TW"),
+        ("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+         "SecuritiesCompanyCode", "CompanyName", ".TWO")]:
+        try:
+            for r in _get_json(url):
+                c, n = str(r.get(kc, "")).strip(), str(r.get(kn, "")).strip()
+                if c and n and re.fullmatch(r"[0-9A-Z]{4,6}", c):
+                    out.append([c + suf, n])
+        except Exception as e:
+            print(f"  股票清單抓取失敗 {url}：{e}", file=sys.stderr)
+    return out
+
+
 def industry(sym, tw_map, manual=None):
     if manual:
         return manual
@@ -90,14 +108,23 @@ def industry(sym, tw_map, manual=None):
             return tw_map[code]
         if code.startswith("00"):
             return "ETF"
-    try:
-        info = yf.Ticker(sym).info or {}
-        if info.get("quoteType") == "ETF":
-            return "ETF"
-        ind = info.get("industry") or info.get("sector") or ""
-        return US_IND.get(ind.replace("—", " - "), ind)
-    except Exception:
-        return ""
+    info = _info(sym)
+    if info.get("quoteType") == "ETF":
+        return "ETF"
+    ind = info.get("industry") or info.get("sector") or ""
+    return US_IND.get(ind.replace("—", " - "), ind)
+
+
+_INFO = {}
+
+
+def _info(sym):
+    if sym not in _INFO:
+        try:
+            _INFO[sym] = yf.Ticker(sym).info or {}
+        except Exception:
+            _INFO[sym] = {}
+    return _INFO[sym]
 
 
 def fetch(sym, tries=3):
@@ -107,6 +134,15 @@ def fetch(sym, tries=3):
             d = tk.history(period="max", interval="1d", auto_adjust=False)
             if d.empty:
                 raise RuntimeError("no daily data")
+            # 上市至今的資料有時少了最近一兩天，用近一個月的日 K 補上（同一天以近期資料為準）
+            try:
+                r = tk.history(period="1mo", interval="1d", auto_adjust=False)
+                if not r.empty:
+                    recent = {x.strftime("%Y-%m-%d") for x in r.index}
+                    keep = [x.strftime("%Y-%m-%d") not in recent for x in d.index]
+                    d = pd.concat([d[keep], r]).sort_index()
+            except Exception as e:
+                print(f"  {sym} 近期日K補抓失敗：{e}", file=sys.stderr)
             h = tk.history(period="60d", interval="60m", auto_adjust=False)
             return d, h
         except Exception as e:  # 網路不穩就重試
@@ -120,9 +156,14 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     index, failed = [], []
     tw_map = tw_industries()
+    directory = tw_directory()
+    dir_names = dict(directory)
+    if directory:
+        (OUT / "symbols.json").write_text(json.dumps(directory, ensure_ascii=False, separators=(",", ":")),
+                                          encoding="utf-8")
     for g in wl["groups"]:
         for it in g["items"]:
-            sym, name = it[0], it[1]
+            sym, name = it[0], (it[1] if len(it) > 1 else "")
             manual = it[2] if len(it) > 2 else None
             print(sym, name)
             d, h = fetch(sym)
@@ -130,16 +171,20 @@ def main():
                 failed.append(sym)
                 continue
             ind = industry(sym, tw_map, manual)
+            if not name:  # 從網頁加入、沒有名稱的股票，用 Yahoo 的簡稱
+                name = dir_names.get(sym) or _info(sym).get("shortName") or sym
             rec = {"symbol": sym, "name": name, "industry": ind, "daily": pack(d),
                    "hourly": pack(h, intraday=True) if h is not None and not h.empty else None}
             (OUT / fname(sym)).write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")),
                                           encoding="utf-8")
             c = [x for x in rec["daily"]["c"] if x is not None]
-            index.append({"symbol": sym, "file": fname(sym), "industry": ind, "last": c[-1] if c else None,
+            index.append({"symbol": sym, "name": name, "file": fname(sym), "industry": ind, "last": c[-1] if c else None,
                           "prev": c[-2] if len(c) > 1 else None, "date": rec["daily"]["t"][-1]})
     meta = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    for q in index:
+        print(f"  {q['symbol']:<10} 最後日期 {q['date']}  收 {q['last']}  產業 {q['industry']}")
     print("完成", len(index), "檔；失敗：", failed or "無")
 
 

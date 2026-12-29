@@ -4,37 +4,65 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # 網站上按「加入自選」會開一個 Issue，這裡收到後把股票加進 watchlist.json
+  issues:
+    types: [opened]
   schedule:
     # 時間是 UTC。台股盤中（台北 09:00–13:45）每 30 分鐘
     - cron: "5,35 1-5 * * 1-5"
+    # 台股收盤後補一次（台北 14:20）
+    - cron: "20 6 * * 1-5"
     # 美股盤中（約台北 22:30–05:00）每 30 分鐘
     - cron: "5,35 14-21 * * 1-5"
     # 美股收盤後補一次
     - cron: "20 22 * * 1-5"
 
 permissions:
-  contents: read
+  contents: write
+  issues: write
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    # Issue 只接受 repo 擁有者開的「加入自選」，其他人開的不處理
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.issue.user.login == github.repository_owner &&
+       startsWith(github.event.issue.title, '加入自選'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 從 Issue 加入自選
+        if: github.event_name == 'issues'
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          python scripts/add_from_issue.py "$TITLE"
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "$TITLE"
+            git push
+          fi
       - run: pip install yfinance
       - run: python scripts/fetch.py
       - run: cp watchlist.json site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - name: 關閉 Issue
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue close ${{ github.event.issue.number }} -R ${{ github.repository }} -c "已加入，網站約 1 分鐘後更新。"
   deploy:
     needs: build
     runs-on: ubuntu-latest
