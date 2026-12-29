@@ -144,6 +144,23 @@ def fetch(sym, tries=3):
             except Exception as e:
                 print(f"  {sym} 近期日K補抓失敗：{e}", file=sys.stderr)
             h = tk.history(period="60d", interval="60m", auto_adjust=False)
+            # 日 K 還沒出最新一天時（ETF、指數常晚一點），用 60 分 K 合成那一天
+            try:
+                if h is not None and not h.empty:
+                    last = d.index[-1].strftime("%Y-%m-%d")
+                    hd = h.dropna(subset=["Open", "Close"])
+                    days = sorted({x.strftime("%Y-%m-%d") for x in hd.index if x.strftime("%Y-%m-%d") > last})
+                    rows = []
+                    for day in days:
+                        g = hd[[x.strftime("%Y-%m-%d") == day for x in hd.index]]
+                        rows.append(pd.DataFrame({"Open": [g["Open"].iloc[0]], "High": [g["High"].max()],
+                                                  "Low": [g["Low"].min()], "Close": [g["Close"].iloc[-1]],
+                                                  "Volume": [g["Volume"].sum()]},
+                                                 index=[g.index[0].normalize()]))
+                    if rows:
+                        d = pd.concat([d[["Open", "High", "Low", "Close", "Volume"]]] + rows)
+            except Exception as e:
+                print(f"  {sym} 用 60 分 K 補日 K 失敗：{e}", file=sys.stderr)
             return d, h
         except Exception as e:  # 網路不穩就重試
             print(f"  {sym} 第 {i + 1} 次失敗：{e}", file=sys.stderr)
