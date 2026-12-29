@@ -80,9 +80,44 @@ def tw_industries():
     return out
 
 
+def _roc(d):
+    """民國日期 1151229 或 115/12/29 → 2026-12-29"""
+    d = re.sub(r"\D", "", str(d or ""))
+    if len(d) == 7:
+        return f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}"
+    if len(d) == 8:
+        return f"{d[:4]}-{d[4:6]}-{d[6:]}"
+    return None
+
+
+def _f(v):
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+TW_LATEST = {}  # Yahoo 代號 → (日期, 開, 高, 低, 收, 量)，證交所／櫃買中心的最新一天
+
+
+def twii_latest():
+    try:
+        rows = _get_json("https://openapi.twse.com.tw/v1/indicesReport/MI_5MINS_HIST")
+        r = rows[-1]
+        day = _roc(r.get("Date"))
+        o, h, l, c = (_f(r.get(k)) for k in ("OpeningIndex", "HighestIndex", "LowestIndex", "ClosingIndex"))
+        if day and c:
+            TW_LATEST["^TWII"] = (day, o or c, h or c, l or c, c, 0)
+        return day
+    except Exception as e:
+        print(f"  加權指數最新資料抓取失敗：{e}", file=sys.stderr)
+        return None
+
+
 def tw_directory():
-    """全部上市、上櫃股票與 ETF 的代號和名稱，給網頁搜尋用"""
+    """全部上市、上櫃股票與 ETF 的代號和名稱，給網頁搜尋用；順便記下最新一天的開高低收"""
     out = []
+    twse_day = twii_latest()
     for url, kc, kn, suf in [
         ("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", "Code", "Name", ".TW"),
         ("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
@@ -92,6 +127,15 @@ def tw_directory():
                 c, n = str(r.get(kc, "")).strip(), str(r.get(kn, "")).strip()
                 if c and n and re.fullmatch(r"[0-9A-Z]{4,6}", c):
                     out.append([c + suf, n])
+                    if suf == ".TW":
+                        day = _roc(r.get("Date")) or twse_day
+                        ohlcv = [_f(r.get(k)) for k in ("OpeningPrice", "HighestPrice", "LowestPrice",
+                                                        "ClosingPrice", "TradeVolume")]
+                    else:
+                        day = _roc(r.get("Date"))
+                        ohlcv = [_f(r.get(k)) for k in ("Open", "High", "Low", "Close", "TradingShares")]
+                    if day and all(x is not None for x in ohlcv[:4]) and ohlcv[3] > 0:
+                        TW_LATEST[c + suf] = (day, *ohlcv[:4], ohlcv[4] or 0)
         except Exception as e:
             print(f"  股票清單抓取失敗 {url}：{e}", file=sys.stderr)
     return out
@@ -144,7 +188,14 @@ def fetch(sym, tries=3):
             except Exception as e:
                 print(f"  {sym} 近期日K補抓失敗：{e}", file=sys.stderr)
             h = tk.history(period="60d", interval="60m", auto_adjust=False)
-            # 日 K 還沒出最新一天時（ETF、指數常晚一點），用 60 分 K 合成那一天
+            # Yahoo 日 K 還沒出最新一天時（ETF、指數常晚一點），用證交所／櫃買中心當天的開高低收補上
+            if sym in TW_LATEST:
+                day, o, hi, lo, c, v = TW_LATEST[sym]
+                if day > d.index[-1].strftime("%Y-%m-%d"):
+                    d = pd.concat([d[["Open", "High", "Low", "Close", "Volume"]],
+                                   pd.DataFrame({"Open": [o], "High": [hi], "Low": [lo], "Close": [c],
+                                                 "Volume": [v]}, index=[pd.Timestamp(day, tz=d.index.tz)])])
+            # 還是沒有的話，用 60 分 K 合成那一天
             try:
                 if h is not None and not h.empty:
                     last = d.index[-1].strftime("%Y-%m-%d")
