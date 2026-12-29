@@ -252,7 +252,10 @@ def main():
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     for q in index:
-        print(f"  {q['symbol']:<10} 最後日期 {q['date']}  收 {q['last']}  產業 {q['industry']}")
+        tw = TW_LATEST.get(q["symbol"])
+        print(f"  {q['symbol']:<10} 最後日期 {q['date']}  收 {q['last']}  產業 {q['industry']}"
+              + (f"  （證交所／櫃買：{tw[0]} 收 {tw[4]}）" if tw else ""))
+    print("證交所／櫃買最新資料筆數：", len(TW_LATEST))
     print("完成", len(index), "檔；失敗：", failed or "無")
 
 
