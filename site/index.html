@@ -147,7 +147,8 @@
       <span class="seg" id="inds"><button data-k="kd">KD</button><button data-k="rsi">RSI</button><button data-k="macd">MACD</button></span>
       <button id="fairBtn" title="依自己五年本益比換算的區間，僅供參考">合理區間</button>
       <button id="hline" title="開啟後在圖上點一下，加一條水平線">─ 水平線</button>
-      <button id="clear" title="清除這檔的水平線">清除線</button>
+      <button id="trend" title="開啟後在圖上點兩下（起點、終點）畫趨勢線，會自動延伸到最新一根 K 棒；Esc 取消、Delete 刪掉最後一條">↗ 趨勢線</button>
+      <button id="clear" title="清除這檔的水平線和趨勢線">清除線</button>
       <span class="sp"></span>
       <button id="theme">🌙</button>
     </div>
@@ -168,7 +169,7 @@
 <script>
 const KEY = "kanpan_gh_v1";
 const MAS = [5, 10, 20, 60, 240];
-const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60, 240], inds: { kd: true, rsi: true, macd: true }, fair: true, lines: {} },
+const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60, 240], inds: { kd: true, rsi: true, macd: true }, fair: true, lines: {}, tlines: {} },
   (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
 if (window.innerWidth < 760 && S.sideSet === undefined) S.side = false;
 if (!S.ma10) { if (!S.mas.includes(10)) S.mas.push(10); S.ma10 = true; }
@@ -177,7 +178,8 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 const $ = id => document.getElementById(id);
 
 let WL = null, QUOTES = {}, UPDATED = "", cache = {}, chart, candle, vol, maSeries = {}, priceLines = [], bars = [];
-let toolOn = false;
+let toolOn = false, trendOn = false, trendA = null, trendSeries = [], previewSeries = null, previewKey = "", previewBusy = false;
+const tkey = () => S.sym + "|" + S.ival;   // 趨勢線依股票和週期分開存（日 K、週 K 的 K 棒不同）
 let FAIR = { items: {} }, fairLines = [], subs = {}, syncing = false;
 
 // ---------- 工具 ----------
@@ -455,7 +457,41 @@ function makeChart() {
   MAS.forEach(n => maSeries[n] = chart.addLineSeries({ color: colors[n], lineWidth: 1, priceLineVisible: false,
                                                               lastValueVisible: false, crosshairMarkerVisible: false }));
   chart.subscribeCrosshairMove(p => legend(p && p.time !== undefined ? p.time : null));
+  trendSeries = []; previewSeries = null;   // 圖表重建後舊的線已經跟著清掉
+  chart.subscribeCrosshairMove(p => {   // 畫趨勢線時，第二點之前先顯示預覽虛線
+    if (!trendOn || !trendA || !p.point || p.logical == null || !bars.length) return;
+    const i = Math.max(0, Math.min(bars.length - 1, Math.round(p.logical))), price = candle.coordinateToPrice(p.point.y);
+    if (price == null || bars[i].time === trendA.t) return;
+    const k = i + ":" + price.toFixed(3);
+    if (k === previewKey || previewBusy) return;   // 更新預覽線會再觸發十字線事件，避免無限循環
+    previewKey = k; previewBusy = true;
+    setTimeout(() => { previewBusy = false; }, 0);
+    if (!previewSeries) previewSeries = chart.addLineSeries({ color: "#e8590c", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
+    const ia = bars.findIndex(b => b.time === trendA.t);
+    const pts = [{ i: ia, time: trendA.t, value: trendA.p }, { i, time: bars[i].time, value: price }].sort((x, y) => x.i - y.i);
+    previewSeries.setData(pts.map(({ time, value }) => ({ time, value })));
+  });
+  const trendClick = p => {
+    if (!(trendOn && p.point && p.logical != null && bars.length)) return false;
+    const i = Math.max(0, Math.min(bars.length - 1, Math.round(p.logical))), price = candle.coordinateToPrice(p.point.y);
+    if (price == null) return true;
+    const pt = { t: bars[i].time, p: +price.toFixed(4) };
+    if (!trendA) { trendA = pt; return true; }
+    if (pt.t === trendA.t) return true;
+    (S.tlines[tkey()] = S.tlines[tkey()] || []).push({ a: trendA, b: pt, ext: true });
+    trendA = null; save(); clearPreview(); drawTrends(); return true;
+  };
+  // 趨勢線直接聽滑鼠點擊（預覽線更新時，圖表自己的點擊事件會漏掉）
+  const el = $("chart");
+  el.onclick = ev => {
+    if (!trendOn) return;
+    const r = el.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const logical = chart.timeScale().coordinateToLogical(x);
+    trendClick({ point: { x, y }, logical });
+  };
   chart.subscribeClick(p => {
+    if (trendOn) return;
     if (!toolOn || !p.point) return;
     const price = candle.coordinateToPrice(p.point.y);
     if (price == null) return;
@@ -642,12 +678,32 @@ function draw() {
   const dgt = digits(bars.length ? bars[bars.length - 1].close : null);
   candle.applyOptions({ priceFormat: { type: "price", precision: dgt, minMove: Math.pow(10, -dgt) } });
   bars.ind = null;
-  drawLines(); drawFair(); drawSubs(); drawAna();
+  drawLines(); drawTrends(); drawFair(); drawSubs(); drawAna();
   setRange(S.ival === "60" ? "1M" : S.ival === "D" ? "6M" : S.ival === "W" ? "5Y" : "ALL", true);
   const main = chart;
   requestAnimationFrame(() => { if (main !== chart) return; const r = chart.timeScale().getVisibleLogicalRange();
     if (r) Object.values(subs).forEach(x => x.chart.timeScale().setVisibleLogicalRange(r)); });
   legend(null);
+}
+
+function clearPreview() { if (previewSeries) { chart.removeSeries(previewSeries); previewSeries = null; } }
+function trendPoints(t) {
+  const ia = bars.findIndex(b => b.time === t.a.t), ib = bars.findIndex(b => b.time === t.b.t);
+  if (ia < 0 || ib < 0 || ia === ib) return null;
+  const [i1, p1, i2, p2] = ia < ib ? [ia, t.a.p, ib, t.b.p] : [ib, t.b.p, ia, t.a.p];
+  const pts = [{ time: bars[i1].time, value: p1 }, { time: bars[i2].time, value: p2 }];
+  const iL = bars.length - 1;   // 延伸到最新一根 K 棒
+  if (t.ext && i2 < iL) pts.push({ time: bars[iL].time, value: p1 + (p2 - p1) * (iL - i1) / (i2 - i1) });
+  return pts;
+}
+function drawTrends() {
+  trendSeries.forEach(x => chart.removeSeries(x)); trendSeries = [];
+  (S.tlines[tkey()] || []).forEach(t => {
+    const pts = trendPoints(t); if (!pts) return;
+    const x = chart.addLineSeries({ color: "#e8590c", lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+      crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
+    x.setData(pts); trendSeries.push(x);
+  });
 }
 
 function drawLines() {
@@ -712,7 +768,8 @@ function applyUI() {
   document.querySelectorAll("#mas button").forEach(b => b.classList.toggle("on", S.mas.includes(+b.dataset.m)));
   document.querySelectorAll("#inds button").forEach(b => b.classList.toggle("on", !!S.inds[b.dataset.k]));
   $("fairBtn").classList.toggle("on", !!S.fair);
-  $("hline").classList.toggle("on", toolOn); $("chart").classList.toggle("tool", toolOn);
+  $("hline").classList.toggle("on", toolOn); $("trend").classList.toggle("on", trendOn);
+  $("chart").classList.toggle("tool", toolOn || trendOn);
 }
 document.querySelectorAll("#ivals button").forEach(b => b.onclick = () => { S.ival = b.dataset.i; save(); applyUI(); draw(); });
 document.querySelectorAll("#ranges button").forEach(b => b.onclick = () => setRange(b.dataset.r));
@@ -721,8 +778,17 @@ document.querySelectorAll("#mas button").forEach(b => b.onclick = () => {
 document.querySelectorAll("#inds button").forEach(b => b.onclick = () => {
   S.inds[b.dataset.k] = !S.inds[b.dataset.k]; save(); applyUI(); draw(); });
 $("fairBtn").onclick = () => { S.fair = !S.fair; save(); applyUI(); draw(); };
-$("hline").onclick = () => { toolOn = !toolOn; applyUI(); };
-$("clear").onclick = () => { delete S.lines[S.sym]; save(); drawLines(); };
+$("hline").onclick = () => { toolOn = !toolOn; if (toolOn) { trendOn = false; trendA = null; clearPreview(); } applyUI(); };
+$("trend").onclick = () => { trendOn = !trendOn; trendA = null; clearPreview(); if (trendOn) toolOn = false; applyUI(); };
+$("clear").onclick = () => { delete S.lines[S.sym]; Object.keys(S.tlines).forEach(k => { if (k.startsWith(S.sym + "|")) delete S.tlines[k]; });
+  trendA = null; save(); clearPreview(); drawLines(); drawTrends(); };
+document.addEventListener("keydown", e => {
+  if (!trendOn) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if (e.key === "Escape") { trendA = null; clearPreview(); }
+  if (e.key === "Delete" || e.key === "Backspace") { const a = S.tlines[tkey()]; if (a && a.length) { a.pop(); save(); drawTrends(); } e.preventDefault(); }
+});
 $("theme").onclick = () => { S.dark = !S.dark; save(); applyUI(); draw(); };
 $("toggle").onclick = () => { S.side = !S.side; S.sideSet = true; save(); applyUI(); };
 $("filter").oninput = renderList;
