@@ -454,7 +454,32 @@ function drawSubs() {
     (key === "kd" ? [80, 20] : key === "rsi" ? [70, 30] : []).forEach(p => main.createPriceLine(
       { price: p, color: "#8a8f9c", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: true }));
     c.subscribeCrosshairMove(p => legend(p && p.time !== undefined ? p.time : null));
-    subs[key] = { chart: c };
+    // 看不見的輔助線：讓十字線可以停在每一根 K 棒上（指標前幾根沒有數值也一樣）
+    const anchor = c.addLineSeries({ color: "rgba(0,0,0,0)", priceScaleId: "anchor", priceLineVisible: false,
+      lastValueVisible: false, crosshairMarkerVisible: false });
+    anchor.setData(bars.map(b => ({ time: b.time, value: 0 })));
+    subs[key] = { chart: c, series: anchor };
+  });
+  // 滑鼠在任一張圖上時，其他圖也畫出同一根 K 棒的垂直虛線（水平線只留在滑鼠所在的那張）
+  const panes = [{ chart, series: candle, el: $("chart") },
+                 ...Object.keys(subs).map(k => ({ ...subs[k], el: $("sub-" + k).querySelector(".c") }))];
+  const HZ = chart.options().crosshair.horzLine.color;
+  let active = null;
+  if (panes.length > 1) panes.forEach(src => {
+    src.el.onmouseenter = () => { active = src;
+      panes.forEach(o => o.chart.applyOptions({ crosshair: { horzLine: o === src
+        ? { color: HZ, labelVisible: true } : { color: "rgba(0,0,0,0)", labelVisible: false } } })); };
+    src.el.onmouseleave = () => { if (active === src) { active = null; panes.forEach(o => { if (o !== src) o.chart.clearCrosshairPosition(); }); } };
+    src.chart.subscribeCrosshairMove(p => {
+      if (active !== src) return;   // 只跟著滑鼠所在的那張圖同步，避免互相觸發
+      panes.forEach(o => {
+        if (o === src) return;
+        if (!p || p.time === undefined || p.logical == null) { o.chart.clearCrosshairPosition(); return; }
+        const d = o.series.dataByIndex(Math.round(p.logical));
+        const v = d ? (d.value !== undefined ? d.value : d.close) : undefined;
+        if (v !== undefined) o.chart.setCrosshairPosition(v, p.time, o.series); else o.chart.clearCrosshairPosition();
+      });
+    });
   });
   const all = [chart, ...Object.values(subs).map(x => x.chart)];
   all.forEach(src => src.timeScale().subscribeVisibleLogicalRangeChange(r => {
