@@ -314,6 +314,23 @@ def main():
                                              encoding="utf-8")
     except Exception as e:
         print(f"  合理區間整體失敗：{e}", file=sys.stderr)
+    # 依規劃分析用的基本面資料（一天重算一次）
+    try:
+        import plan
+        syms = [(q["symbol"], q["last"]) for q in index if not q["symbol"].startswith("^") and q["industry"] not in ("ETF", "指數")]
+        inds = {q["symbol"]: q["industry"] for q in index}
+        (OUT / "plan.json").write_text(json.dumps(plan.build(syms, inds, plan.load_prev()), ensure_ascii=False),
+                                       encoding="utf-8")
+    except Exception as e:
+        print(f"  規劃資料整體失敗：{e}", file=sys.stderr)
+    # 市場情緒：VIX（不放進自選清單，只給網頁讀）
+    try:
+        d, _ = fetch("^VIX")
+        if d is not None:
+            (OUT / fname("^VIX")).write_text(json.dumps({"symbol": "^VIX", "daily": pack(d)}, separators=(",", ":")),
+                                             encoding="utf-8")
+    except Exception as e:
+        print(f"  VIX 失敗：{e}", file=sys.stderr)
     meta = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
