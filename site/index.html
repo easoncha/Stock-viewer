@@ -41,6 +41,22 @@
   li.grp { display:block; cursor:default; color:var(--muted); font-size:12px; padding:12px 12px 4px; }
   li.grp:hover { background:none; }
   li.add { grid-template-columns:1fr auto; }
+  /* 左邊的星號與備註 */
+  li.it { grid-template-columns:18px 1fr auto; padding-left:6px; }
+  li.it .st { grid-column:1; grid-row:1; border:none; background:none; padding:0; cursor:pointer; font-size:14px;
+    line-height:1.3; color:var(--muted); opacity:.45; }
+  li.it .st.on { color:#f59f00; opacity:1; }
+  li.it .ne { grid-column:1; grid-row:2; border:none; background:none; padding:0; cursor:pointer; font-size:11px;
+    opacity:0; }
+  li.it:hover .ne, li.it .ne.on { opacity:.8; }
+  li.it .nm { grid-column:2; grid-row:1; } li.it .cd { grid-column:2; grid-row:2; }
+  li.it .px { grid-column:3; grid-row:1; } li.it .ch { grid-column:3; grid-row:2; }
+  li.it .x { grid-column:3; }
+  li.it .sg { grid-column:2 / span 2; }
+  li.it .nt { grid-column:2 / span 2; font-size:11px; color:var(--acc); overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; margin-top:2px; }
+  li.it input.nte { grid-column:1 / span 3; margin-top:4px; padding:3px 6px; font-size:12px; border:1px solid var(--acc);
+    border-radius:4px; background:var(--bg); color:var(--text); }
   li.add .go { grid-row:1 / span 2; align-self:center; color:var(--acc); font-size:13px; }
   li.sent .go { color:var(--muted); }
   .up { color:var(--up); } .down { color:var(--down); }
@@ -170,7 +186,7 @@
 <script>
 const KEY = "kanpan_gh_v1";
 const MAS = [5, 10, 20, 60, 240];
-const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60, 240], inds: { kd: true, rsi: true, macd: true }, fair: true, lines: {}, tlines: {} },
+const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60, 240], inds: { kd: true, rsi: true, macd: true }, fair: true, lines: {}, tlines: {}, marks: {} },
   (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
 if (window.innerWidth < 760 && S.sideSet === undefined) S.side = false;
 if (!S.ma10) { if (!S.mas.includes(10)) S.mas.push(10); S.ma10 = true; }
@@ -255,8 +271,15 @@ function renderList() {
       const qt = QUOTES[s] || {}, c = chg(qt.last, qt.prev, s);
       const li = document.createElement("li");
       li.dataset.s = s;
-      if (s === S.sym) li.className = "on";
-      li.innerHTML = `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span><button class="x" title="從自選移除">✕</button>`;
+      li.className = "it" + (s === S.sym ? " on" : "");
+      li.innerHTML = `<button class="st" title="標記星號"></button><button class="ne" title="備註">📝</button>` +
+        `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span><button class="x" title="從自選移除">✕</button>`;
+      const mk = S.marks[s] || {};
+      const stb = li.querySelector(".st"); stb.textContent = mk.star ? "★" : "☆"; stb.classList.toggle("on", !!mk.star);
+      stb.onclick = ev => { ev.stopPropagation(); setMark(s, { star: !mk.star }); renderList(); };
+      const neb = li.querySelector(".ne"); neb.classList.toggle("on", !!mk.note);
+      neb.title = mk.note ? "修改備註" : "加備註";
+      neb.onclick = ev => { ev.stopPropagation(); editNote(li, s); };
       li.querySelector(".x").onclick = ev => { ev.stopPropagation(); removeSym(s, g.name); };
       li.querySelector(".x").title = `從「${TABNAME[g.name] || g.name}」移除（其他分類不受影響）`;
       if (!QUOTES[s]) li.querySelector(".ch").textContent = "資料更新中…";
@@ -274,6 +297,8 @@ function renderList() {
           sg.appendChild(i); });
         li.appendChild(sg);
       }
+      if (mk.note) { const nt = document.createElement("span"); nt.className = "nt"; nt.textContent = "📝 " + mk.note;
+        nt.title = mk.note; li.appendChild(nt); }
       li.onclick = () => { select(s); if (window.innerWidth < 760) { S.side = false; applyUI(); } };
       ul.appendChild(li);
     });
@@ -294,6 +319,26 @@ function renderList() {
     }
   }
 }
+// ---------- 星號與備註（存在這個瀏覽器；同一檔在每個分類都一樣） ----------
+function setMark(sym, patch) {
+  const m = Object.assign({}, S.marks[sym] || {}, patch);
+  if (!m.star) delete m.star;
+  if (!m.note) delete m.note;
+  if (Object.keys(m).length) S.marks[sym] = m; else delete S.marks[sym];
+  save();
+}
+function editNote(li, sym) {
+  if (li.querySelector("input.nte")) return;
+  const inp = document.createElement("input"); inp.className = "nte"; inp.maxLength = 200;
+  inp.placeholder = "輸入備註，Enter 儲存、Esc 取消；清空就刪除"; inp.value = (S.marks[sym] || {}).note || "";
+  li.appendChild(inp); inp.focus();
+  inp.onclick = ev => ev.stopPropagation();
+  let done = false;
+  const finish = ok => { if (done) return; done = true; if (ok) setMark(sym, { note: inp.value.trim() }); renderList(); };
+  inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Enter") finish(true); if (ev.key === "Escape") finish(false); };
+  inp.onblur = () => finish(true);
+}
+
 // ---------- 搜尋新股票並加入 ----------
 let DIR = null, DIRload = null;
 function loadDir() {
