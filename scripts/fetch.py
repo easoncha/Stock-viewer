@@ -220,10 +220,40 @@ def fetch(sym, tries=3):
     return None, None
 
 
+def signals(daily):
+    """清單上的訊號（用日 K）：季線上下、近 3 日 MACD 交叉、KD 過熱／低檔"""
+    rows = [(h, l, c) for h, l, c in zip(daily["h"], daily["l"], daily["c"]) if c is not None]
+    if len(rows) < 60:
+        return []
+    close = [r[2] for r in rows]
+    out = ["季線上" if close[-1] > sum(close[-60:]) / 60 else "季線下"]
+    e12 = e26 = close[0]
+    sig, hist = 0.0, []
+    for c in close:
+        e12 += (c - e12) * 2 / 13
+        e26 += (c - e26) * 2 / 27
+        sig += (e12 - e26 - sig) * 0.2
+        hist.append(e12 - e26 - sig)
+    for i in (-1, -2, -3):  # 取最近一次交叉
+        if (hist[i] > 0) != (hist[i - 1] > 0):
+            out.append("MACD金叉" if hist[i] > 0 else "MACD死叉")
+            break
+    k = 50.0
+    for i in range(8, len(rows)):
+        w = rows[i - 8:i + 1]
+        hi, lo = max(r[0] for r in w), min(r[1] for r in w)
+        k = k * 2 / 3 + ((rows[i][2] - lo) / (hi - lo) * 100 if hi > lo else 50) / 3
+    if k > 80:
+        out.append("KD過熱")
+    elif k < 20:
+        out.append("KD低檔")
+    return out
+
+
 def main():
     wl = json.loads((ROOT / "watchlist.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
-    index, failed = [], []
+    index, failed, seen = [], [], set()
     tw_map = tw_industries()
     directory = tw_directory()
     dir_names = dict(directory)
@@ -234,6 +264,9 @@ def main():
         for it in g["items"]:
             sym, name = it[0], (it[1] if len(it) > 1 else "")
             manual = it[2] if len(it) > 2 else None
+            if sym in seen:  # 同一檔可能同時在兩個分類，只抓一次
+                continue
+            seen.add(sym)
             print(sym, name)
             d, h = fetch(sym)
             if d is None:
@@ -248,7 +281,7 @@ def main():
                                           encoding="utf-8")
             c = [x for x in rec["daily"]["c"] if x is not None]
             index.append({"symbol": sym, "name": name, "file": fname(sym), "industry": ind, "last": c[-1] if c else None,
-                          "prev": c[-2] if len(c) > 1 else None, "date": rec["daily"]["t"][-1]})
+                          "prev": c[-2] if len(c) > 1 else None, "date": rec["daily"]["t"][-1], "signals": signals(rec["daily"])})
     meta = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")

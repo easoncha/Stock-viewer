@@ -63,7 +63,17 @@
     padding:4px 9px; cursor:pointer; font-size:13px; font-family:inherit; }
   button:hover { background:var(--hi); }
   button.on { background:var(--acc); color:#fff; }
-  .wrap { position:relative; flex:1; min-height:0; }
+  .wrap { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
+  .pane { position:relative; flex:1 0 220px; }
+  .sub { position:relative; flex:0 0 120px; border-top:1px solid var(--line); display:none; }
+  .sub.show { display:block; }
+  .sub .c { position:absolute; inset:0; }
+  .sub .lb { position:absolute; left:10px; top:2px; z-index:3; font-size:11px; pointer-events:none;
+    color:var(--muted); font-variant-numeric:tabular-nums; }
+  .legend .ma240 { color:#0c8599; } .legend .fair { color:var(--muted); }
+  li .sg { grid-column:1 / span 2; font-size:11px; display:flex; flex-wrap:wrap; gap:4px; }
+  li .sg i { font-style:normal; padding:0 4px; border:1px solid var(--line); border-radius:4px; color:var(--muted); }
+  li .sg i.hot { color:#e8590c; border-color:#e8590c; }
   #chart { position:absolute; inset:0; }
   #chart.tool { cursor:crosshair; }
   .legend { position:absolute; left:10px; top:8px; z-index:3; font-size:12px; pointer-events:none;
@@ -72,6 +82,7 @@
   .msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     color:var(--muted); z-index:2; pointer-events:none; }
   @media (max-width: 760px) {
+    .sub { flex-basis:92px; }
     aside { position:fixed; z-index:10; height:100vh; box-shadow:0 0 20px rgba(0,0,0,.25); }
     .bar .quote { width:100%; order:5; }
   }
@@ -105,33 +116,42 @@
         <button data-r="YTD">今年</button><button data-r="1Y">1年</button><button data-r="5Y">5年</button><button data-r="ALL">全部</button>
       </span>
       <span class="seg" id="mas">
-        <button data-m="5">MA5</button><button data-m="10">MA10</button><button data-m="20">MA20</button><button data-m="60">MA60</button>
+        <button data-m="5">MA5</button><button data-m="10">MA10</button><button data-m="20">MA20</button><button data-m="60">MA60</button><button data-m="240">年線</button>
       </span>
+      <span class="seg" id="inds"><button data-k="kd">KD</button><button data-k="rsi">RSI</button><button data-k="macd">MACD</button></span>
+      <button id="fairBtn" title="依自己五年本益比換算的區間，僅供參考">合理區間</button>
       <button id="hline" title="開啟後在圖上點一下，加一條水平線">─ 水平線</button>
       <button id="clear" title="清除這檔的水平線">清除線</button>
       <span class="sp"></span>
       <button id="theme">🌙</button>
     </div>
     <div class="wrap">
-      <div id="chart"></div>
-      <div class="legend" id="legend"></div>
-      <div class="msg" id="msg"></div>
+      <div class="pane">
+        <div id="chart"></div>
+        <div class="legend" id="legend"></div>
+        <div class="msg" id="msg"></div>
+      </div>
+      <div class="sub" id="sub-kd"><div class="c"></div><div class="lb"></div></div>
+      <div class="sub" id="sub-rsi"><div class="c"></div><div class="lb"></div></div>
+      <div class="sub" id="sub-macd"><div class="c"></div><div class="lb"></div></div>
     </div>
   </main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 const KEY = "kanpan_gh_v1";
-const MAS = [5, 10, 20, 60];
-const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60], lines: {} },
+const MAS = [5, 10, 20, 60, 240];
+const S = Object.assign({ sym: null, ival: "D", dark: false, side: true, mas: [5, 10, 20, 60, 240], inds: { kd: true, rsi: true, macd: true }, fair: true, lines: {} },
   (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
 if (window.innerWidth < 760 && S.sideSet === undefined) S.side = false;
 if (!S.ma10) { if (!S.mas.includes(10)) S.mas.push(10); S.ma10 = true; }
+if (!S.ma240) { if (!S.mas.includes(240)) S.mas.push(240); S.ma240 = true; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const $ = id => document.getElementById(id);
 
 let WL = null, QUOTES = {}, UPDATED = "", cache = {}, chart, candle, vol, maSeries = {}, priceLines = [], bars = [];
 let toolOn = false;
+let FAIR = { items: {} }, fairLines = [], subs = {}, syncing = false;
 
 // ---------- 工具 ----------
 const isTW = s => /\.(TW|TWO)$/.test(s) || s === "^TWII";
@@ -176,6 +196,12 @@ function renderList() {
       li.querySelector(".px").textContent = fmt(qt.last, digits(qt.last));
       li.querySelector(".cd").textContent = code(s);
       if (QUOTES[s]) li.querySelector(".ch").textContent = c.p || "";
+      if (qt.signals && qt.signals.length) {
+        const sg = document.createElement("span"); sg.className = "sg";
+        qt.signals.forEach(t => { const i = document.createElement("i"); i.textContent = t;
+          if (t === "KD過熱") i.className = "hot"; sg.appendChild(i); });
+        li.appendChild(sg);
+      }
       li.onclick = () => { select(s); if (window.innerWidth < 760) { S.side = false; applyUI(); } };
       ul.appendChild(li);
     });
@@ -312,7 +338,7 @@ function makeChart() {
               fontFamily: getComputedStyle(document.body).fontFamily },
     grid: { vertLines: { color: dark ? "#1f2433" : "#f0f2f5" }, horzLines: { color: dark ? "#1f2433" : "#f0f2f5" } },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    rightPriceScale: { borderColor: dark ? "#2a2f3c" : "#e3e6ea", scaleMargins: { top: 0.08, bottom: 0.22 } },
+    rightPriceScale: { borderColor: dark ? "#2a2f3c" : "#e3e6ea", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.22 } },
     timeScale: { borderColor: dark ? "#2a2f3c" : "#e3e6ea", rightOffset: 5, timeVisible: S.ival === "60" },
     localization: { locale: "zh-TW" },
   });
@@ -323,7 +349,7 @@ function makeChart() {
                                    priceLineVisible: false });
   chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
   maSeries = {};
-  const colors = { 5: "#f59f00", 10: "#e64980", 20: "#7048e8", 60: "#1c7ed6" };
+  const colors = { 5: "#f59f00", 10: "#e64980", 20: "#7048e8", 60: "#1c7ed6", 240: "#0c8599" };
   MAS.forEach(n => maSeries[n] = chart.addLineSeries({ color: colors[n], lineWidth: 1, priceLineVisible: false,
                                                               lastValueVisible: false, crosshairMarkerVisible: false }));
   chart.subscribeCrosshairMove(p => legend(p && p.time !== undefined ? p.time : null));
@@ -373,6 +399,94 @@ function sma(arr, n) {
   return out;
 }
 
+function indicators(b) {
+  const K = [], D = [], R = [], DIF = [], SIG = [], HIST = [];
+  let k = 50, d = 50, g = 0, l = 0, e12 = 0, e26 = 0, sig = 0;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i].close;
+    if (i >= 8) {
+      const w = b.slice(i - 8, i + 1), hi = Math.max(...w.map(x => x.high)), lo = Math.min(...w.map(x => x.low));
+      k = k * 2 / 3 + (hi > lo ? (c - lo) / (hi - lo) * 100 : 50) / 3; d = d * 2 / 3 + k / 3;
+    }
+    K.push(i >= 8 ? k : null); D.push(i >= 8 ? d : null);
+    if (i > 0) { const ch = c - b[i - 1].close, n = Math.min(i, 14);
+      g = (g * (n - 1) + Math.max(ch, 0)) / n; l = (l * (n - 1) + Math.max(-ch, 0)) / n; }
+    R.push(i >= 14 ? (g + l ? 100 * g / (g + l) : 50) : null);
+    if (i === 0) { e12 = c; e26 = c; } else { e12 += (c - e12) * 2 / 13; e26 += (c - e26) * 2 / 27; }
+    const dif = e12 - e26; sig += (dif - sig) * 0.2;
+    DIF.push(i >= 25 ? dif : null); SIG.push(i >= 25 ? sig : null); HIST.push(i >= 25 ? dif - sig : null);
+  }
+  return { K, D, R, DIF, SIG, HIST };
+}
+
+function removeSubs() { Object.values(subs).forEach(x => x.chart.remove()); subs = {}; }
+
+function drawSubs() {
+  removeSubs();
+  const on = ["kd", "rsi", "macd"].filter(k => S.inds[k]);
+  ["kd", "rsi", "macd"].forEach(k => $("sub-" + k).classList.toggle("show", on.includes(k)));
+  chart.applyOptions({ timeScale: { visible: !on.length } });
+  if (!bars.length) return;
+  const ind = bars.ind = indicators(bars), dark = S.dark, [up, dn] = upDown(S.sym);
+  const pts = arr => bars.map((b, i) => arr[i] == null ? { time: b.time } : { time: b.time, value: arr[i] });
+  on.forEach((key, n) => {
+    const c = LightweightCharts.createChart($("sub-" + key).querySelector(".c"), {
+      autoSize: true,
+      layout: { background: { color: dark ? "#131722" : "#ffffff" }, textColor: dark ? "#d1d4dc" : "#1f2328",
+                fontFamily: getComputedStyle(document.body).fontFamily },
+      grid: { vertLines: { color: dark ? "#1f2433" : "#f0f2f5" }, horzLines: { visible: false } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: { borderColor: dark ? "#2a2f3c" : "#e3e6ea", minimumWidth: 72, scaleMargins: { top: 0.2, bottom: 0.05 } },
+      timeScale: { borderColor: dark ? "#2a2f3c" : "#e3e6ea", rightOffset: 5, timeVisible: S.ival === "60",
+                   visible: n === on.length - 1 },
+    });
+    const line = (arr, color) => { const x = c.addLineSeries({ color, lineWidth: 1, priceLineVisible: false,
+      lastValueVisible: false, crosshairMarkerVisible: false }); x.setData(pts(arr)); return x; };
+    let main;
+    if (key === "kd") { main = line(ind.K, "#f59f00"); line(ind.D, "#1c7ed6"); }
+    else if (key === "rsi") main = line(ind.R, "#7048e8");
+    else {
+      const h = c.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+      h.setData(bars.map((b, i) => ind.HIST[i] == null ? { time: b.time }
+        : { time: b.time, value: ind.HIST[i], color: (ind.HIST[i] >= 0 ? up : dn) + "99" }));
+      main = line(ind.DIF, "#f59f00"); line(ind.SIG, "#1c7ed6");
+    }
+    (key === "kd" ? [80, 20] : key === "rsi" ? [70, 30] : []).forEach(p => main.createPriceLine(
+      { price: p, color: "#8a8f9c", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: true }));
+    c.subscribeCrosshairMove(p => legend(p && p.time !== undefined ? p.time : null));
+    subs[key] = { chart: c };
+  });
+  const all = [chart, ...Object.values(subs).map(x => x.chart)];
+  all.forEach(src => src.timeScale().subscribeVisibleLogicalRangeChange(r => {
+    if (syncing || !r) return;
+    syncing = true; all.forEach(o => { if (o !== src) o.timeScale().setVisibleLogicalRange(r); }); syncing = false;
+  }));
+}
+
+function subLabels(i) {
+  const ind = bars.ind; if (!ind) return;
+  const f = v => v == null ? "—" : v.toFixed(Math.abs(v) >= 100 ? 1 : 2);
+  const text = { kd: `KD(9,3,3)　K ${f(ind.K[i])}　D ${f(ind.D[i])}`, rsi: `RSI(14)　${f(ind.R[i])}`,
+    macd: `MACD(12,26,9)　DIF ${f(ind.DIF[i])}　MACD ${f(ind.SIG[i])}　柱 ${f(ind.HIST[i])}` };
+  Object.keys(text).forEach(k => $("sub-" + k).querySelector(".lb").textContent = text[k]);
+}
+
+function drawFair() {
+  fairLines.forEach(l => candle.removePriceLine(l)); fairLines = [];
+  const f = FAIR.items[S.sym]; if (!S.fair || !f || f.low == null) return;
+  [["上緣", f.high], ["中值", f.mid], ["下緣", f.low]].forEach(([t, p]) => fairLines.push(candle.createPriceLine(
+    { price: p, title: t, color: "#0c8599", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed,
+      axisLabelVisible: true })));
+}
+
+function fairText() {
+  const f = FAIR.items[S.sym]; if (!S.fair || !f) return "";
+  if (f.low == null) return `<br><span class="fair">合理區間：${f.note}</span>`;
+  const c = bars[bars.length - 1].close, d = digits(f.low);
+  const pos = c > f.high ? "高於區間" : c < f.low ? "低於區間" : "區間內";
+  return `<br><span class="fair">合理區間 ${fmt(f.low, d)}–${fmt(f.high, d)}（中值 ${fmt(f.mid, d)}）　最新價${pos}　${f.note}，${FAIR.asof} 估算</span>`;
+}
+
 function draw() {
   const rec = cache[S.sym]; if (!rec) return;
   makeChart();
@@ -386,7 +500,12 @@ function draw() {
   bars.ma = {}; MAS.forEach(n => bars.ma[n] = new Map(ma[n].map(x => [x.time, x.value])));
   const dgt = digits(bars.length ? bars[bars.length - 1].close : null);
   candle.applyOptions({ priceFormat: { type: "price", precision: dgt, minMove: Math.pow(10, -dgt) } });
-  drawLines(); setRange(S.ival === "60" ? "1M" : S.ival === "D" ? "6M" : S.ival === "W" ? "5Y" : "ALL", true);
+  bars.ind = null;
+  drawLines(); drawFair(); drawSubs();
+  setRange(S.ival === "60" ? "1M" : S.ival === "D" ? "6M" : S.ival === "W" ? "5Y" : "ALL", true);
+  const main = chart;
+  requestAnimationFrame(() => { if (main !== chart) return; const r = chart.timeScale().getVisibleLogicalRange();
+    if (r) Object.values(subs).forEach(x => x.chart.timeScale().setVisibleLogicalRange(r)); });
   legend(null);
 }
 
@@ -418,9 +537,10 @@ function legend(time) {
   const t = typeof b.time === "number"
     ? new Date(b.time * 1000).toISOString().slice(0, 16).replace("T", " ") : b.time;
   const mas = MAS.filter(n => S.mas.includes(n)).map(n => {
-    const v = bars.ma[n].get(b.time); return `<span class="ma${n}">MA${n} ${fmt(v, d)}</span>`; }).join("　");
+    const v = bars.ma[n].get(b.time); return `<span class="ma${n}">${n === 240 ? "年線" : "MA" + n} ${fmt(v, d)}</span>`; }).join("　");
   $("legend").innerHTML = `${t}　開 ${fmt(b.open, d)}　高 ${fmt(b.high, d)}　低 ${fmt(b.low, d)}　收 <span class="${c.cls}">${fmt(b.close, d)}</span>` +
-    `　<span class="${c.cls}">${c.p || ""}</span>　量 ${fmt(isTW(S.sym) && S.sym !== "^TWII" ? b.volume / 1000 : b.volume, 0)}${isTW(S.sym) && S.sym !== "^TWII" ? " 張" : ""}<br>${mas}`;
+    `　<span class="${c.cls}">${c.p || ""}</span>　量 ${fmt(isTW(S.sym) && S.sym !== "^TWII" ? b.volume / 1000 : b.volume, 0)}${isTW(S.sym) && S.sym !== "^TWII" ? " 張" : ""}<br>${mas}${fairText()}`;
+  subLabels(i);
 }
 
 async function select(sym) {
@@ -435,7 +555,7 @@ async function select(sym) {
     $("msg").textContent = "載入中…";
     const f = (QUOTES[sym] || {}).file || sym.replace(/[^A-Za-z0-9._-]/g, "_") + ".json";
     try { cache[sym] = await (await fetch(`data/${f}?v=${encodeURIComponent(UPDATED)}`)).json(); }
-    catch (e) { $("msg").textContent = "這檔還沒有資料（新加入的股票要等下一次自動更新）"; if (chart) chart.remove(); chart = null; return; }
+    catch (e) { $("msg").textContent = "這檔還沒有資料（新加入的股票要等下一次自動更新）"; removeSubs(); if (chart) chart.remove(); chart = null; return; }
     if (S.sym !== sym) return;
   }
   if (cache[sym].industry) $("ind").textContent = cache[sym].industry;
@@ -449,12 +569,17 @@ function applyUI() {
   $("side").classList.toggle("hide", !S.side);
   document.querySelectorAll("#ivals button").forEach(b => b.classList.toggle("on", b.dataset.i === S.ival));
   document.querySelectorAll("#mas button").forEach(b => b.classList.toggle("on", S.mas.includes(+b.dataset.m)));
+  document.querySelectorAll("#inds button").forEach(b => b.classList.toggle("on", !!S.inds[b.dataset.k]));
+  $("fairBtn").classList.toggle("on", !!S.fair);
   $("hline").classList.toggle("on", toolOn); $("chart").classList.toggle("tool", toolOn);
 }
 document.querySelectorAll("#ivals button").forEach(b => b.onclick = () => { S.ival = b.dataset.i; save(); applyUI(); draw(); });
 document.querySelectorAll("#ranges button").forEach(b => b.onclick = () => setRange(b.dataset.r));
 document.querySelectorAll("#mas button").forEach(b => b.onclick = () => {
   const m = +b.dataset.m; S.mas = S.mas.includes(m) ? S.mas.filter(x => x !== m) : S.mas.concat(m); save(); applyUI(); draw(); });
+document.querySelectorAll("#inds button").forEach(b => b.onclick = () => {
+  S.inds[b.dataset.k] = !S.inds[b.dataset.k]; save(); applyUI(); draw(); });
+$("fairBtn").onclick = () => { S.fair = !S.fair; save(); applyUI(); draw(); };
 $("hline").onclick = () => { toolOn = !toolOn; applyUI(); };
 $("clear").onclick = () => { delete S.lines[S.sym]; save(); drawLines(); };
 $("theme").onclick = () => { S.dark = !S.dark; save(); applyUI(); draw(); };
@@ -491,6 +616,7 @@ document.addEventListener("keydown", e => {
   try {
     const [wl, idx] = await Promise.all([fetch("watchlist.json", { cache: "no-store" }).then(r => r.json()),
                                          fetch("data/index.json", { cache: "no-store" }).then(r => r.json())]);
+    FAIR = await fetch("fair.json", { cache: "no-store" }).then(r => r.json()).catch(() => FAIR);
     WL = wl; UPDATED = idx.updated || "";
     idx.quotes.forEach(q => QUOTES[q.symbol] = q);
     const u = UPDATED ? new Date(UPDATED) : null;
