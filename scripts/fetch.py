@@ -14,6 +14,7 @@ import pandas as pd
 import yfinance as yf
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = ROOT / "site" / "data"
 
 
@@ -298,6 +299,17 @@ def main():
             c = [x for x in rec["daily"]["c"] if x is not None]
             index.append({"symbol": sym, "name": name, "file": fname(sym), "industry": ind, "last": c[-1] if c else None,
                           "prev": c[-2] if len(c) > 1 else None, "date": rec["daily"]["t"][-1], "signals": signals(rec["daily"])})
+    # 合理區間（股票才算；指數、ETF 不算）
+    try:
+        import fair
+        ov_path = ROOT / "fair_overrides.json"
+        overrides = json.loads(ov_path.read_text(encoding="utf-8")) if ov_path.exists() else {}
+        recs = [(q["symbol"], json.loads((OUT / q["file"]).read_text(encoding="utf-8"))["daily"]) for q in index
+                if not q["symbol"].startswith("^") and q["industry"] not in ("ETF", "指數")]
+        (OUT.parent / "fair.json").write_text(json.dumps(fair.compute(recs, overrides), ensure_ascii=False, indent=1),
+                                             encoding="utf-8")
+    except Exception as e:
+        print(f"  合理區間整體失敗：{e}", file=sys.stderr)
     meta = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
