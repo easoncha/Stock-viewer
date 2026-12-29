@@ -21,6 +21,10 @@
   .shead a { color:var(--acc); font-size:12px; text-decoration:none; }
   .filter { margin:8px 12px; padding:6px 8px; border:1px solid var(--line); border-radius:6px;
     background:var(--bg); color:var(--text); font-size:13px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; padding:0 12px 8px; border-bottom:1px solid var(--line); }
+  .tabs button { padding:3px 8px; font-size:12px; border-radius:999px; }
+  .tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .tabs.dim button.on { background:transparent; color:var(--acc); }
   ul { list-style:none; margin:0; padding:0 0 8px; overflow-y:auto; flex:1; }
   li { display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto; column-gap:8px;
     padding:6px 12px; cursor:pointer; font-size:14px; }
@@ -80,6 +84,22 @@
   .legend { position:absolute; left:10px; top:8px; z-index:3; font-size:12px; pointer-events:none;
     font-variant-numeric:tabular-nums; line-height:1.6; }
   .legend .ma5 { color:#f59f00; } .legend .ma10 { color:#e64980; } .legend .ma20 { color:#7048e8; } .legend .ma60 { color:#1c7ed6; }
+  .ana { position:absolute; top:8px; right:84px; z-index:4; width:330px; max-height:calc(100% - 16px); overflow:auto;
+    background:color-mix(in srgb, var(--bg) 92%, transparent); border:1px solid var(--line); border-radius:8px;
+    box-shadow:0 2px 10px rgba(0,0,0,.08); font-size:12px; line-height:1.55; display:none; }
+  .ana.show { display:block; }
+  .ana .ah { display:flex; align-items:center; gap:6px; padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--line); }
+  .ana .ah b { flex:1; font-size:13px; }
+  .ana .ah span { color:var(--muted); }
+  .ana.min .ab { display:none; } .ana.min .ah { border-bottom:none; }
+  .ana .ab { padding:6px 10px 8px; }
+  .ana .vd { font-weight:600; font-size:13px; margin-bottom:4px; }
+  .ana .vd.red { color:#e03131; } .ana .vd.wait { color:#e8590c; } .ana .vd.ok { color:var(--acc); }
+  .ana .rk { color:var(--muted); font-weight:400; margin-left:6px; font-size:12px; }
+  .ana table { border-collapse:collapse; width:100%; }
+  .ana td { padding:2px 0; vertical-align:top; }
+  .ana td:first-child { color:var(--muted); white-space:nowrap; padding-right:8px; }
+  @media (max-width: 760px) { .ana { left:8px; right:8px; width:auto; top:auto; bottom:8px; max-height:45%; } }
   .msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     color:var(--muted); z-index:2; pointer-events:none; }
   @media (max-width: 760px) {
@@ -94,6 +114,7 @@
   <aside id="side">
     <div class="shead"><b>自選清單</b><a id="edit" target="_blank" rel="noopener" title="到 GitHub 編輯 watchlist.json">編輯清單</a></div>
     <input class="filter" id="filter" placeholder="搜尋或加入股票（代號、名稱）">
+    <div class="tabs" id="tabs"></div>
     <ul id="list"></ul>
     <div class="tokbox" id="tokbox">
       <div>貼上 GitHub 金鑰後，加入、移除股票都會直接完成，不用另開 GitHub 頁面。金鑰只存在這個瀏覽器。</div>
@@ -130,6 +151,7 @@
       <div class="pane">
         <div id="chart"></div>
         <div class="legend" id="legend"></div>
+      <div class="ana" id="ana"></div>
         <div class="msg" id="msg"></div>
       </div>
       <div class="sub" id="sub-kd"><div class="c"></div><div class="lb"></div></div>
@@ -178,13 +200,31 @@ function tzOffset(ts, tz) {   // 該時區相對 UTC 的秒數（含夏令時間
 }
 
 // ---------- 清單 ----------
+const TABNAME = { "每週分析結果": "分析結果" };
+function renderTabs(q) {
+  const box = $("tabs"); box.innerHTML = "";
+  if (!WL.groups.some(g => g.name === S.tab)) {
+    const g = WL.groups.find(g => g.items.some(x => x[0] === S.sym)) || WL.groups[0]; S.tab = g && g.name;
+  }
+  WL.groups.forEach(g => {
+    const b = document.createElement("button"); b.textContent = TABNAME[g.name] || g.name;
+    b.title = `${g.name}（${g.items.length} 檔）`;
+    if (g.name === S.tab) b.className = "on";
+    b.onclick = () => { S.tab = g.name; save(); $("filter").value = ""; renderList();
+      const first = g.items[0]; if (first && !g.items.some(x => x[0] === S.sym)) select(first[0]); };
+    box.appendChild(b);
+  });
+  box.classList.toggle("dim", !!q);   // 搜尋時會找全部分類
+}
 function renderList() {
   const q = $("filter").value.trim().toLowerCase(), ul = $("list");
   ul.innerHTML = "";
+  renderTabs(q);
   WL.groups.forEach(g => {
+    if (!q && g.name !== S.tab) return;   // 沒有搜尋時只顯示目前分類
     const items = g.items.filter(([s, n]) => !q || s.toLowerCase().includes(q) || (n || "").toLowerCase().includes(q));
     if (!items.length) return;
-    const h = document.createElement("li"); h.className = "grp"; h.textContent = g.name; ul.appendChild(h);
+    if (q) { const h = document.createElement("li"); h.className = "grp"; h.textContent = TABNAME[g.name] || g.name; ul.appendChild(h); }
     items.forEach(([s, n]) => {
       const qt = QUOTES[s] || {}, c = chg(qt.last, qt.prev, s);
       const li = document.createElement("li");
@@ -296,7 +336,7 @@ async function addSym(sym, name, group, li) {
     let g = WL.groups.find(x => x.name === group);
     if (!g) { g = { name: group, items: [] }; WL.groups.push(g); }
     if (!inList(sym)) g.items.push([sym, name]);
-    $("filter").value = ""; renderList();
+    $("filter").value = ""; S.tab = group; save(); renderList();
     note(`已加入 ${name || sym}，約 3 分鐘後會有 K 線資料，好了會自動顯示。`);
     pollFor(sym);
   } catch (e) { li.classList.remove("sent"); li.querySelector(".go").textContent = "＋ 加入"; note(e.message); }
@@ -314,7 +354,7 @@ async function removeSym(sym) {
 }
 
 function requestAdd(sym, name, li) {
-  const group = isTW(sym) ? "觀察中" : sym.startsWith("^") ? "指數" : "美股";
+  const group = sym.startsWith("^") ? "指數" : "新增清單";
   const nm = /代號$/.test(name) ? "" : name;
   if (getTok()) { addSym(sym, nm, group, li); return; }
   const title = `加入自選：${sym}${nm ? " " + nm : ""} | ${group}`;
@@ -501,6 +541,20 @@ function subLabels(i) {
   Object.keys(text).forEach(k => $("sub-" + k).querySelector(".lb").textContent = text[k]);
 }
 
+// ---------- 每週分析結果（site/analysis.json） ----------
+let ANA = { items: {} };
+function drawAna() {
+  const box = $("ana"), a = ANA.items[S.sym];
+  if (!a) { box.classList.remove("show"); box.innerHTML = ""; return; }
+  const cls = /紅燈|不做/.test(a.verdict) ? "red" : /暫緩|偏貴|等/.test(a.verdict) ? "wait" : "ok";
+  const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  box.innerHTML = `<div class="ah"><b>📋 ${esc(ANA.title || "每週分析結果")}</b><span>${esc(ANA.asof || "")}</span><span class="tg">${S.anaMin ? "展開 ▾" : "收合 ▴"}</span></div>` +
+    `<div class="ab"><div class="vd ${cls}">${esc(a.verdict)}${a.rank ? `<span class="rk">${esc(a.rank)}</span>` : ""}</div>` +
+    `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
+  box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
+  box.querySelector(".ah").onclick = () => { S.anaMin = !S.anaMin; save(); drawAna(); };
+}
+
 function drawFair() {
   fairLines.forEach(l => candle.removePriceLine(l)); fairLines = [];
   const f = FAIR.items[S.sym]; if (!S.fair || !f || f.low == null) return;
@@ -531,7 +585,7 @@ function draw() {
   const dgt = digits(bars.length ? bars[bars.length - 1].close : null);
   candle.applyOptions({ priceFormat: { type: "price", precision: dgt, minMove: Math.pow(10, -dgt) } });
   bars.ind = null;
-  drawLines(); drawFair(); drawSubs();
+  drawLines(); drawFair(); drawSubs(); drawAna();
   setRange(S.ival === "60" ? "1M" : S.ival === "D" ? "6M" : S.ival === "W" ? "5Y" : "ALL", true);
   const main = chart;
   requestAnimationFrame(() => { if (main !== chart) return; const r = chart.timeScale().getVisibleLogicalRange();
@@ -647,6 +701,7 @@ document.addEventListener("keydown", e => {
     const [wl, idx] = await Promise.all([fetch("watchlist.json", { cache: "no-store" }).then(r => r.json()),
                                          fetch("data/index.json", { cache: "no-store" }).then(r => r.json())]);
     FAIR = await fetch("fair.json", { cache: "no-store" }).then(r => r.json()).catch(() => FAIR);
+    ANA = await fetch("analysis.json", { cache: "no-store" }).then(r => r.json()).catch(() => ANA);
     WL = wl; UPDATED = idx.updated || "";
     idx.quotes.forEach(q => QUOTES[q.symbol] = q);
     const u = UPDATED ? new Date(UPDATED) : null;

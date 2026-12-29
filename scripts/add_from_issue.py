@@ -1,5 +1,5 @@
 """由 GitHub Issue 標題把股票加進 watchlist.json。
-標題格式：加入自選：2317.TW 鴻海 | 觀察中   （名稱、分類可省略）"""
+標題格式：加入自選：2317.TW 鴻海 | 新增清單   （名稱、分類可省略）"""
 import json
 import re
 import sys
@@ -20,7 +20,7 @@ def main(title):
         print(f"{sym} 已在清單裡")
         return
     if not group:
-        group = "觀察中" if sym.endswith((".TW", ".TWO")) else "美股"
+        group = "指數" if sym.startswith("^") else "新增清單"
     g = next((g for g in wl["groups"] if g["name"] == group), None)
     if g is None:
         g = {"name": group, "items": []}
