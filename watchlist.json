@@ -156,6 +156,7 @@
         ]
       ]
     },
+    {"name": "太空", "items": [["3491.TWO", "昇達科"], ["2313.TW", "華通"], ["6285.TW", "啟碁"], ["2367.TW", "燿華"], ["SPCX", "SpaceX"], ["RKLB", "Rocket Lab"], ["ASTS", "AST SpaceMobile"], ["LUNR", "Intuitive Machines"], ["BKSY", "BlackSky"], ["RDW", "Redwire"]]},
     {
       "name": "指數",
       "items": [
