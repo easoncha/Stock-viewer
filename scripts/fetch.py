@@ -188,6 +188,7 @@ def fetch(sym, tries=3):
             except Exception as e:
                 print(f"  {sym} 近期日K補抓失敗：{e}", file=sys.stderr)
             h = tk.history(period="60d", interval="60m", auto_adjust=False)
+            d = d.dropna(subset=["Open", "High", "Low", "Close"])  # Yahoo 常給當天一筆空值
             # Yahoo 日 K 還沒出最新一天時（ETF、指數常晚一點），用證交所／櫃買中心當天的開高低收補上
             if sym in TW_LATEST:
                 day, o, hi, lo, c, v = TW_LATEST[sym]
