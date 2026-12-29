@@ -279,6 +279,10 @@ def build(symbols, industries, prev):
                 rec.update(us_part(sym, tk))
         except Exception as e:
             print(f"  {sym} 規劃資料失敗：{e}", file=sys.stderr)
+        old = (prev or {}).get("items", {}).get(sym) or {}
+        for k in ("fwd", "rev", "debt", "eps_ttm", "inst5", "margin5", "event"):
+            if rec.get(k) is None and old.get(k) is not None:   # 這次抓不到就沿用上一次
+                rec[k] = old[k]
         items[sym] = rec
         f = rec.get("fwd") or {}
         print(f"  規劃 {sym:<10} 預估EPS {f.get('eps')} 成長 {f.get('growth')}%  營收 {rec.get('rev', {}).get('yoy3m')}%"
