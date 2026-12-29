@@ -119,6 +119,9 @@
   .ana.min .ah span:not(.tg) { display:none; }
   .ana.min .ab { display:none; }
   .ana .ab { padding:8px 10px 10px; }
+  .ana .pl h4 { margin:10px 0 4px; font-size:12px; color:var(--text); }
+  .ana .pl .lk a { color:var(--acc); text-decoration:none; }
+  .ana .pl .ft { color:var(--muted); font-size:11px; margin:10px 0 0; }
   .ana .vd { font-weight:600; font-size:13px; margin-bottom:6px; }
   .ana .vd.red { color:#e03131; } .ana .vd.wait { color:#e8590c; } .ana .vd.ok { color:var(--acc); }
   .ana .rk { color:var(--muted); font-weight:400; margin-left:6px; font-size:12px; }
@@ -172,6 +175,7 @@
       </span>
       <span class="seg" id="inds"><button data-k="kd">KD</button><button data-k="rsi">RSI</button><button data-k="macd">MACD</button></span>
       <button id="fairBtn" title="本益比換算的區間，僅供參考">合理區間</button>
+      <button id="planBtn" title="依「加減碼規劃流程」的步驟和風險門檻檢查這一檔">🧭 依規劃分析</button>
       <button id="hline" title="開啟後在圖上點一下，加一條水平線">─ 水平線</button>
       <button id="trend" title="開啟後在圖上點兩下（起點、終點）畫趨勢線，會自動延伸到最新一根 K 棒；Esc 取消、Delete 刪掉最後一條">↗ 趨勢線</button>
       <button id="clear" title="清除這檔的水平線和趨勢線">清除線</button>
@@ -694,6 +698,7 @@ function subLabels(i) {
 // ---------- 每週分析結果（site/analysis.json） ----------
 let ANA = { items: {} };
 function drawAna() {
+  if (S.planOn) { drawPlan(); return; }
   const box = $("ana"), a = ANA.items[S.sym];
   if (!a) { box.classList.remove("show"); box.innerHTML = ""; return; }
   const cls = /紅燈|不做/.test(a.verdict) ? "red" : /暫緩|偏貴|等/.test(a.verdict) ? "wait" : "ok";
@@ -703,6 +708,112 @@ function drawAna() {
     `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
   box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
   box.querySelector(".ah").onclick = () => { S.anaMin = !S.anaMin; save(); drawAna(); };
+}
+
+// ---------- 依規劃分析（加減碼規劃流程的步驟 4、5 與部分 2、3） ----------
+let PLAN = { items: {} }, AUX = {};
+async function auxData(sym) {   // 大盤、VIX 的日 K
+  if (!AUX[sym]) {
+    const f = sym.replace(/[^A-Za-z0-9._-]/g, "_") + ".json";
+    AUX[sym] = cache[sym] ? Promise.resolve(cache[sym]) :
+      fetch(`data/${f}?v=${encodeURIComponent(UPDATED)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+  return AUX[sym];
+}
+function dailyRows(rec) {
+  const d = rec && rec.daily; if (!d) return [];
+  return d.t.map((t, i) => ({ t, h: d.h[i], l: d.l[i], c: d.c[i], v: d.v[i] })).filter(x => x.c != null);
+}
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+async function drawPlan() {
+  const box = $("ana"), sym = S.sym, rec = cache[sym];
+  const esc = t => String(t == null ? "" : t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  box.classList.add("show"); box.classList.remove("min");
+  if (!rec) { box.innerHTML = `<div class="ah"><b>🧭 依規劃分析</b></div><div class="ab">這檔還沒有資料。</div>`; return; }
+  const P = PLAN.items[sym] || {}, tw = isTW(sym), R = dailyRows(rec), n = R.length, C = R.map(x => x.c);
+  const last = C[n - 1], d = digits(last), f = (v, k = d) => v == null ? "—" : fmt(v, k);
+  const ma = k => n >= k ? avg(C.slice(-k)) : null, pct = (a, b) => a != null && b ? (a / b - 1) * 100 : null;
+  const sp = v => v == null ? "—" : (v >= 0 ? "+" : "") + v.toFixed(1) + "%";
+  // 估值
+  const fw = P.fwd || {}, fpe = fw.eps > 0 ? last / fw.eps : null, fpe30 = fw.eps > 0 ? last / (fw.eps * 0.7) : null;
+  const peg = fpe != null && fw.growth > 0 ? fpe / fw.growth : null;
+  const fairEps = (() => { const fr = FAIR.items[sym]; const m = fr && fr.note && fr.note.match(/近四季 EPS ([\d.\-]+)/); return m ? +m[1] : null; })();
+  const epsTTM = P.eps_ttm != null ? P.eps_ttm : fairEps;
+  const stale = fw.date && (Date.now() - new Date(fw.date)) / 864e5 > 90;
+  // 檢查項：[名稱, 狀態 red/yellow/ok/na/miss, 說明]
+  const red = [], yel = [];
+  red.push(["近四季合計虧損", epsTTM == null ? "miss" : epsTTM <= 0 ? "red" : "ok", epsTTM == null ? "沒有近四季 EPS" : `近四季 EPS ${fmt(epsTTM, 2)}`]);
+  const rv = P.rev;
+  red.push(["近 3 個月營收年減逾 20%", !rv || rv.yoy3m == null ? "miss" : rv.yoy3m < -20 ? "red" : "ok",
+    rv && rv.yoy3m != null ? `${rv.period} 年增 ${sp(rv.yoy3m)}` + (rv.latest_yoy != null ? `（最新一個月 ${sp(rv.latest_yoy)}）` : "") : "沒有營收資料"]);
+  red.push(["PEG 大於 2", peg == null ? (fw.eps && fw.growth != null && fw.growth <= 0 ? "ok" : "miss") : peg > 2 ? "red" : "ok",
+    peg != null ? `PEG ${peg.toFixed(2)}` : fw.eps && fw.growth != null && fw.growth <= 0 ? "預估獲利零成長或衰退（見黃燈）" : "沒有預估 EPS"]);
+  if (tw) {
+    const al = P.alerts;
+    const hits = al ? Object.keys(al).filter(k => al[k]) : [], miss = !al || Object.values(al).some(v => v == null);
+    red.push(["處置股、注意股、全額交割股", hits.length ? "red" : miss ? "miss" : "ok", hits.length ? hits.join("、") : miss ? "名單抓不到" : "都不是"]);
+  } else red.push(["處置股、注意股、全額交割股", "na", "美股不適用"]);
+  const ch20 = n > 21 ? pct(last, C[n - 22]) : null;
+  yel.push(["近一個月漲逾 30%", ch20 == null ? "miss" : ch20 > 30 ? "yellow" : "ok", `近 21 個交易日 ${sp(ch20)}`]);
+  const av20 = n >= 20 ? avg(R.slice(-20).map(x => x.v)) : null;
+  if (tw) yel.push(["日均量低於 500 張", av20 == null ? "miss" : av20 / 1000 < 500 ? "yellow" : "ok", av20 == null ? "—" : `20 日均量 ${fmt(av20 / 1000, 0)} 張`]);
+  else yel.push(["日均量低於 500 張", "na", "美股不適用"]);
+  const db = P.debt;
+  yel.push(["非金融股負債比超過 70%", P.fin ? "na" : !db ? "miss" : db.ratio > 70 ? "yellow" : "ok",
+    P.fin ? "金融股不適用" : db ? `負債比 ${db.ratio}%（${db.period}）` : "沒有負債資料"]);
+  const ev = P.event;
+  yel.push(["兩週內有財報或法說會", !ev ? "miss" : ev.days >= 0 && ev.days <= 14 ? "yellow" : "ok", ev ? `${ev.kind} ${ev.date}（${ev.days} 天後）` : "沒有日期"]);
+  yel.push(["所屬產業已佔總資產逾 50%", "miss", "網站沒有你的持股，請在持股程式的「資產配置」確認"]);
+  yel.push(["PEG 1.5–2，或預估獲利零成長、衰退", !fw.eps || fw.growth == null ? "miss" : fw.growth <= 0 || (peg != null && peg >= 1.5 && peg <= 2) ? "yellow" : "ok",
+    fw.growth == null ? "沒有預估成長率" : `預估成長 ${sp(fw.growth)}` + (peg != null ? `，PEG ${peg.toFixed(2)}` : "")]);
+  const nRed = red.filter(x => x[1] === "red").length, nYel = yel.filter(x => x[1] === "yellow").length;
+  const missRed = red.filter(x => x[1] === "miss").map(x => x[0]);
+  let verdict, vc;
+  if (nRed) { verdict = `紅燈 ${nRed} 項：建議不做`; vc = "red"; }
+  else if (nYel >= 2) { verdict = `黃燈 ${nYel} 項：建議暫緩`; vc = "wait"; }
+  else if (missRed.length) { verdict = `資料不足，不判定（缺：${missRed.join("、")}）`; vc = "wait"; }
+  else { verdict = `未觸發風險門檻（黃燈 ${nYel} 項）`; vc = "ok"; }
+  // 圖表
+  const m60 = ma(60), m240 = ma(240), y = R.slice(-250), hi52 = Math.max(...y.map(x => x.h)), lo52 = Math.min(...y.map(x => x.l));
+  const r20 = R.slice(-20), r60 = R.slice(-60), v5 = n >= 5 ? avg(R.slice(-5).map(x => x.v)) : null;
+  const fr = FAIR.items[sym];
+  const frTxt = !fr ? "—" : fr.low == null ? fr.note : `${f(fr.low)}–${f(fr.high)}（中值 ${f(fr.mid)}），` + (last > fr.high ? "高於區間" : last < fr.low ? "低於區間" : last < fr.mid ? "區間內、低於中值" : "區間內、高於中值");
+  const chart = [
+    ["季線", m60 == null ? "—" : `${f(m60)}，股價在${last >= m60 ? "上" : "下"}方 ${sp(pct(last, m60))}`],
+    ["年線", m240 == null ? "—" : `${f(m240)}，股價在${last >= m240 ? "上" : "下"}方 ${sp(pct(last, m240))}`],
+    ["52 週", `高 ${f(hi52)}（${sp(pct(last, hi52))}）／低 ${f(lo52)}（${sp(pct(last, lo52))}）`],
+    ["量能", v5 && av20 ? `5 日均量是 20 日均量的 ${(v5 / av20).toFixed(2)} 倍` : "—"],
+    ["支撐", `20 日低 ${f(Math.min(...r20.map(x => x.l)))}、60 日低 ${f(Math.min(...r60.map(x => x.l)))}`],
+    ["壓力", `20 日高 ${f(Math.max(...r20.map(x => x.h)))}、60 日高 ${f(Math.max(...r60.map(x => x.h)))}`],
+    ["合理區間", frTxt]];
+  // 市場情緒
+  const mk = [];
+  const idxSym = tw ? "^TWII" : "^GSPC", ir = dailyRows(await auxData(idxSym)), vr = dailyRows(await auxData("^VIX"));
+  if (S.sym !== sym) return;
+  if (ir.length >= 60) { const ic = ir.map(x => x.c), im = avg(ic.slice(-60)), il = ic[ic.length - 1];
+    mk.push([tw ? "加權指數" : "S&P 500", `${fmt(il, 0)}，在季線${il >= im ? "上" : "下"}方 ${sp(pct(il, im))}`]); }
+  if (vr.length) { const vl = vr[vr.length - 1].c; mk.push(["VIX", `${vl.toFixed(1)}（${vl < 15 ? "偏低、市場樂觀" : vl < 20 ? "正常" : vl < 30 ? "偏高、市場緊張" : "很高、恐慌"}）`]); }
+  if (P.inst5) mk.push(["三大法人（近 5 日）", `外資 ${fmt(P.inst5.外資, 0)}、投信 ${fmt(P.inst5.投信, 0)}、自營商 ${fmt(P.inst5.自營商, 0)} 張`]);
+  if (P.margin5) mk.push(["融資（近 5 日）", `${P.margin5.change >= 0 ? "增加" : "減少"} ${fmt(Math.abs(P.margin5.change), 0)} 張，餘額 ${fmt(P.margin5.balance, 0)} 張`]);
+  const icon = { red: "🔴", yellow: "🟡", ok: "✅", na: "➖", miss: "⚪" };
+  const rows = arr => arr.map(([k, st, v]) => `<tr><td>${icon[st]} ${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const kv = arr => arr.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const news = tw ? [["Yahoo 新聞", `https://tw.stock.yahoo.com/quote/${sym}/news`], ["公開資訊觀測站", "https://mops.twse.com.tw/mops/web/t05st01"]]
+                  : [["Yahoo Finance 新聞", `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/news`], ["SEC 公告", `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&ticker=${encodeURIComponent(sym)}`]];
+  box.innerHTML = `<div class="ah"><b>🧭 依規劃分析</b><span>${esc(PLAN.updated ? new Date(PLAN.updated).toLocaleDateString("zh-TW") : "")}</span><span class="tg">關閉 ✕</span></div>` +
+    `<div class="ab pl"><div class="vd ${vc}">${esc(verdict)}</div>` +
+    `<h4>估值（預估本益比與 PEG）</h4><table>${kv([
+      ["預估 EPS", fw.eps ? `${fmt(fw.eps, 2)}（成長 ${sp(fw.growth)}${fw.analysts ? `，${fw.analysts} 位分析師` : ""}）` : "缺資料"],
+      ["預估本益比", fpe ? `${fpe.toFixed(1)} 倍；預估下修 30% 時 ${fpe30.toFixed(1)} 倍` : "缺資料"],
+      ["PEG", peg ? peg.toFixed(2) : "—"],
+      ["來源", fw.src ? `${fw.src}，${fw.date}${stale ? "（超過 3 個月，偏舊）" : ""}` : "—"]])}</table>` +
+    `<h4>紅燈（任一項＝建議不做）</h4><table>${rows(red)}</table>` +
+    `<h4>黃燈（2 項以上＝建議暫緩）</h4><table>${rows(yel)}</table>` +
+    `<h4>圖表</h4><table>${kv(chart)}</table>` +
+    (mk.length ? `<h4>市場情緒</h4><table>${kv(mk)}</table>` : "") +
+    `<h4>新聞</h4><div class="lk">${news.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(t)}</a>`).join("　")}</div>` +
+    `<p class="ft">⚪ 缺資料不算通過。找標的、讀新聞和下決定，仍要你自己判斷。</p></div>`;
+  box.querySelector(".ah").onclick = () => { S.planOn = false; save(); applyUI(); drawAna(); };
 }
 
 function drawFair() {
@@ -826,6 +937,7 @@ function applyUI() {
   document.querySelectorAll("#mas button").forEach(b => b.classList.toggle("on", S.mas.includes(+b.dataset.m)));
   document.querySelectorAll("#inds button").forEach(b => b.classList.toggle("on", !!S.inds[b.dataset.k]));
   $("fairBtn").classList.toggle("on", !!S.fair);
+  $("planBtn").classList.toggle("on", !!S.planOn);
   $("hline").classList.toggle("on", toolOn); $("trend").classList.toggle("on", trendOn);
   $("chart").classList.toggle("tool", toolOn || trendOn);
 }
@@ -836,6 +948,7 @@ document.querySelectorAll("#mas button").forEach(b => b.onclick = () => {
 document.querySelectorAll("#inds button").forEach(b => b.onclick = () => {
   S.inds[b.dataset.k] = !S.inds[b.dataset.k]; save(); applyUI(); draw(); });
 $("fairBtn").onclick = () => { S.fair = !S.fair; save(); applyUI(); draw(); };
+$("planBtn").onclick = () => { S.planOn = !S.planOn; save(); applyUI(); drawAna(); };
 $("hline").onclick = () => { toolOn = !toolOn; if (toolOn) { trendOn = false; trendA = null; clearPreview(); } applyUI(); };
 $("trend").onclick = () => { trendOn = !trendOn; trendA = null; clearPreview(); if (trendOn) toolOn = false; applyUI(); };
 $("clear").onclick = () => { delete S.lines[S.sym]; Object.keys(S.tlines).forEach(k => { if (k.startsWith(S.sym + "|")) delete S.tlines[k]; });
@@ -883,6 +996,7 @@ document.addEventListener("keydown", e => {
                                          fetch("data/index.json", { cache: "no-store" }).then(r => r.json())]);
     FAIR = await fetch("fair.json", { cache: "no-store" }).then(r => r.json()).catch(() => FAIR);
     ANA = await fetch("analysis.json", { cache: "no-store" }).then(r => r.json()).catch(() => ANA);
+    PLAN = await fetch("data/plan.json", { cache: "no-store" }).then(r => r.json()).catch(() => PLAN);
     WL = wl; UPDATED = idx.updated || "";
     idx.quotes.forEach(q => QUOTES[q.symbol] = q);
     const u = UPDATED ? new Date(UPDATED) : null;
