@@ -5,6 +5,7 @@
 - 網頁：`site/index.html`（圖表用 TradingView 開源的 Lightweight Charts）
 - 自選清單：`watchlist.json`（改完存檔，幾分鐘後網站就會更新）
   - 台股上市：`2330.TW`；上櫃：`3491.TWO`；美股：`NVDA`；指數：`^TWII`、`^GSPC`
+  - 產業別會自動抓（台股用證交所／櫃買中心資料，美股用 Yahoo）；要自訂就在名稱後面多加一欄，例如 `["2330.TW", "台積電", "晶圓代工"]`
 - 資料：GitHub Actions 盤中每 30 分鐘用 yfinance 抓 Yahoo Finance，部署到 GitHub Pages
 
 資料僅供個人參考。

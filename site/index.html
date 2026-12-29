@@ -36,7 +36,9 @@
   .sfoot { padding:8px 12px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; line-height:1.5; }
   main { flex:1; display:flex; flex-direction:column; min-width:0; }
   .bar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line); }
-  .bar .title { font-weight:600; font-size:16px; margin-right:4px; }
+  .bar .tblock { display:inline-flex; flex-direction:column; line-height:1.25; margin-right:4px; }
+  .bar .title { font-weight:600; font-size:16px; }
+  .bar .ind { color:var(--muted); font-size:12px; }
   .bar .quote { font-size:15px; font-variant-numeric:tabular-nums; margin-right:8px; }
   .bar .sp { flex:1; }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
@@ -71,7 +73,7 @@
   <main>
     <div class="bar">
       <button id="toggle" title="顯示／隱藏自選清單">☰</button>
-      <span class="title" id="title">載入中…</span>
+      <span class="tblock"><span class="title" id="title">載入中…</span><span class="ind" id="ind"></span></span>
       <span class="quote" id="quote"></span>
       <span class="seg" id="ivals">
         <button data-i="60">60分</button><button data-i="D">日</button><button data-i="W">週</button><button data-i="M">月</button>
@@ -137,6 +139,7 @@ function renderList() {
     items.forEach(([s, n]) => {
       const qt = QUOTES[s] || {}, c = chg(qt.last, qt.prev);
       const li = document.createElement("li");
+      li.dataset.s = s;
       if (s === S.sym) li.className = "on";
       li.innerHTML = `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span>`;
       li.querySelector(".nm").textContent = n || s;
@@ -275,8 +278,10 @@ function legend(time) {
 
 async function select(sym) {
   S.sym = sym; save(); renderList();
+  const on = document.querySelector("#list li.on"); if (on) on.scrollIntoView({ block: "nearest" });
   const qt = QUOTES[sym] || {}, c = chg(qt.last, qt.prev);
   $("title").textContent = `${nameOf(sym)}　${code(sym)}`;
+  $("ind").textContent = qt.industry || "";
   $("quote").innerHTML = `<span class="${c.cls}">${fmt(qt.last, digits(qt.last))}　${c.t}</span>`;
   document.title = `${nameOf(sym)} ${code(sym)} - 看盤`;
   if (!cache[sym]) {
@@ -286,6 +291,7 @@ async function select(sym) {
     catch (e) { $("msg").textContent = "這檔還沒有資料（新加入的股票要等下一次自動更新）"; if (chart) chart.remove(); chart = null; return; }
     if (S.sym !== sym) return;
   }
+  if (cache[sym].industry) $("ind").textContent = cache[sym].industry;
   draw();
 }
 
@@ -307,6 +313,19 @@ $("clear").onclick = () => { delete S.lines[S.sym]; save(); drawLines(); };
 $("theme").onclick = () => { S.dark = !S.dark; save(); applyUI(); draw(); };
 $("toggle").onclick = () => { S.side = !S.side; S.sideSet = true; save(); applyUI(); };
 $("filter").oninput = renderList;
+// 鍵盤 ↑↓ 切換清單上的上一檔／下一檔（在輸入框打字時不作用）
+document.addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const syms = [...document.querySelectorAll("#list li[data-s]")].map(li => li.dataset.s);
+  if (!syms.length) return;
+  e.preventDefault();
+  let i = syms.indexOf(S.sym);
+  i = i < 0 ? 0 : Math.min(syms.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)));
+  if (syms[i] !== S.sym) select(syms[i]);
+});
 
 (async function init() {
   applyUI();
