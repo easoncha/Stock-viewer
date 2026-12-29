@@ -254,7 +254,8 @@ function renderList() {
       li.dataset.s = s;
       if (s === S.sym) li.className = "on";
       li.innerHTML = `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span><button class="x" title="從自選移除">✕</button>`;
-      li.querySelector(".x").onclick = ev => { ev.stopPropagation(); removeSym(s); };
+      li.querySelector(".x").onclick = ev => { ev.stopPropagation(); removeSym(s, g.name); };
+      li.querySelector(".x").title = `從「${TABNAME[g.name] || g.name}」移除（其他分類不受影響）`;
       if (!QUOTES[s]) li.querySelector(".ch").textContent = "資料更新中…";
       li.querySelector(".nm").textContent = n || (QUOTES[s] && QUOTES[s].name) || s;
       li.querySelector(".px").textContent = fmt(qt.last, digits(qt.last));
@@ -299,7 +300,7 @@ function loadDir() {
 }
 const REPO = (() => { const m = location.hostname.match(/^([^.]+)\.github\.io$/);
   const r = location.pathname.split("/").filter(Boolean)[0]; return m && r ? `${m[1]}/${r}` : null; })();
-function inList(s) { return WL.groups.some(g => g.items.some(x => x[0] === s)); }
+function inList(s) { const g = WL.groups.find(x => x.name === addTarget(s)); return !!g && g.items.some(x => x[0] === s); }
 function addCandidates(q) {
   const out = [], Q = q.toUpperCase();
   if (DIR) for (const [s, n] of DIR) {
@@ -351,28 +352,29 @@ async function addSym(sym, name, group, li) {
   li.classList.add("sent"); li.querySelector(".go").textContent = "加入中…";
   try {
     await editWatchlist(wl => {
-      if (wl.groups.some(g => g.items.some(x => x[0] === sym))) return false;
       let g = wl.groups.find(x => x.name === group);
+      if (g && g.items.some(x => x[0] === sym)) return false;
       if (!g) { g = { name: group, items: [] }; const i = wl.groups.findIndex(x => x.name === "指數");
                 wl.groups.splice(i < 0 ? wl.groups.length : i, 0, g); }
       g.items.push([sym, name]); return true;
     }, `加入自選：${sym}${name ? " " + name : ""}`);
     let g = WL.groups.find(x => x.name === group);
     if (!g) { g = { name: group, items: [] }; WL.groups.push(g); }
-    if (!inList(sym)) g.items.push([sym, name]);
+    if (!g.items.some(x => x[0] === sym)) g.items.push([sym, name]);
     $("filter").value = ""; S.tab = group; save(); renderList();
     note(`已加入 ${name || sym}，約 3 分鐘後會有 K 線資料，好了會自動顯示。`);
     pollFor(sym);
   } catch (e) { li.classList.remove("sent"); li.querySelector(".go").textContent = "＋ 加入"; note(e.message); }
 }
-async function removeSym(sym) {
+async function removeSym(sym, group) {   // 只從這個分類移除，其他分類的同一檔不動
   try {
-    await editWatchlist(wl => { let hit = false;
-      wl.groups.forEach(g => { const n = g.items.length; g.items = g.items.filter(x => x[0] !== sym); hit = hit || g.items.length !== n; });
-      return hit; }, `移除自選：${sym}`);
-    WL.groups.forEach(g => g.items = g.items.filter(x => x[0] !== sym));
-    note(`已移除 ${nameOf(sym)}。`);
-    if (S.sym === sym) { const all = WL.groups.flatMap(g => g.items.map(x => x[0])); if (all.length) select(all[0]); }
+    const drop = g => { if (g.name !== group) return false; const n = g.items.length;
+      g.items = g.items.filter(x => x[0] !== sym); return g.items.length !== n; };
+    await editWatchlist(wl => wl.groups.map(drop).some(Boolean), `移除自選：${sym}（${group}）`);
+    WL.groups.forEach(drop);
+    note(`已從「${TABNAME[group] || group}」移除 ${nameOf(sym)}。`);
+    const cur = WL.groups.find(g => g.name === S.tab);
+    if (S.sym === sym && cur && cur.items.length) select(cur.items[0][0]);
     renderList();
   } catch (e) { note(e.message); }
 }

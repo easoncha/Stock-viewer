@@ -31,12 +31,12 @@ def main(title):
     if re.fullmatch(r"\d{4,6}[A-Z]?", sym):
         sym += ".TW"
     wl = json.loads(WL.read_text(encoding="utf-8"))
-    if any(it[0] == sym for g in wl["groups"] for it in g["items"]):
-        print(f"{sym} 已在清單裡")
-        return
     if not group:
         group = "指數" if sym.startswith("^") else "觀察中" if sym.endswith((".TW", ".TWO")) else "美股"
     g = next((g for g in wl["groups"] if g["name"] == group), None)
+    if g is not None and any(it[0] == sym for it in g["items"]):  # 各分類分開，只檢查同一分類
+        print(f"{sym} 已在「{group}」裡")
+        return
     if g is None:
         g = {"name": group, "items": []}
         wl["groups"].insert(-1 if wl["groups"] and wl["groups"][-1]["name"] == "指數" else len(wl["groups"]), g)
