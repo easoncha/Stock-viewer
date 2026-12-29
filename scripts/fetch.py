@@ -221,7 +221,7 @@ def fetch(sym, tries=3):
 
 
 def signals(daily):
-    """清單上的訊號（用日 K）：季線上下、近 3 日 MACD 交叉、KD 過熱／高檔鈍化／低檔"""
+    """清單上的訊號（用日 K）：季線上下、近 3 日 MACD 交叉或趨勢轉變、KD 過熱／高檔鈍化／低檔"""
     rows = [(h, l, c) for h, l, c in zip(daily["h"], daily["l"], daily["c"]) if c is not None]
     if len(rows) < 60:
         return []
@@ -234,10 +234,23 @@ def signals(daily):
         e26 += (c - e26) * 2 / 27
         sig += (e12 - e26 - sig) * 0.2
         hist.append(e12 - e26 - sig)
+    crossed = False
     for i in (-1, -2, -3):  # 取最近一次交叉
         if (hist[i] > 0) != (hist[i - 1] > 0):
             out.append("MACD金叉" if hist[i] > 0 else "MACD死叉")
+            crossed = True
             break
+    # MACD 趨勢轉變：柱狀體連續 3 天以上往同一方向走之後，近 3 日內轉向（已經交叉就不重複標）
+    if not crossed:
+        diff = [hist[j] - hist[j - 1] for j in range(len(hist) - 12, len(hist))]
+        for i in (-1, -2, -3):
+            prev = diff[i - 3:i]
+            if diff[i] > 0 and all(x < 0 for x in prev):
+                out.append("MACD轉強")
+                break
+            if diff[i] < 0 and all(x > 0 for x in prev):
+                out.append("MACD轉弱")
+                break
     k, hot = 50.0, 0  # hot：K 連續大於 80 的天數
     for i in range(8, len(rows)):
         w = rows[i - 8:i + 1]

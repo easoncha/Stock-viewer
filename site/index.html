@@ -74,6 +74,7 @@
   li .sg { grid-column:1 / span 2; font-size:11px; display:flex; flex-wrap:wrap; gap:4px; }
   li .sg i { font-style:normal; padding:0 4px; border:1px solid var(--line); border-radius:4px; color:var(--muted); }
   li .sg i.hot { color:#e8590c; border-color:#e8590c; }
+  li .sg i.turn { color:#1c7ed6; border-color:#1c7ed6; }
   #chart { position:absolute; inset:0; }
   #chart.tool { cursor:crosshair; }
   .legend { position:absolute; left:10px; top:8px; z-index:3; font-size:12px; pointer-events:none;
@@ -199,7 +200,11 @@ function renderList() {
       if (qt.signals && qt.signals.length) {
         const sg = document.createElement("span"); sg.className = "sg";
         qt.signals.forEach(t => { const i = document.createElement("i"); i.textContent = t;
-          if (t === "KD過熱" || t === "高檔鈍化") i.className = "hot"; sg.appendChild(i); });
+          if (t === "KD過熱" || t === "高檔鈍化") i.className = "hot";
+          else if (t === "MACD轉強" || t === "MACD轉弱") { i.className = "turn";
+            i.title = t === "MACD轉強" ? "MACD 柱狀體連續縮小後轉為放大（跌勢減弱、可能轉強）"
+                                       : "MACD 柱狀體連續放大後轉為縮小（漲勢減弱、可能轉弱）"; }
+          sg.appendChild(i); });
         li.appendChild(sg);
       }
       li.onclick = () => { select(s); if (window.innerWidth < 760) { S.side = false; applyUI(); } };
