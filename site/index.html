@@ -62,6 +62,7 @@
   .bar .tblock { display:inline-flex; flex-direction:column; line-height:1.25; margin-right:4px; }
   .bar .title { font-weight:600; font-size:16px; }
   .bar .ind { color:var(--muted); font-size:12px; }
+  .bar .biz { color:var(--muted); font-size:12px; max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bar .quote { font-size:15px; font-variant-numeric:tabular-nums; margin-right:8px; }
   .bar .sp { flex:1; }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
@@ -132,7 +133,7 @@
   <main>
     <div class="bar">
       <button id="toggle" title="顯示／隱藏自選清單">☰</button>
-      <span class="tblock"><span class="title" id="title">載入中…</span><span class="ind" id="ind"></span></span>
+      <span class="tblock"><span class="title" id="title">載入中…</span><span class="ind" id="ind"></span><span class="biz" id="biz"></span></span>
       <span class="quote" id="quote"></span>
       <span class="seg" id="ivals">
         <button data-i="60">60分</button><button data-i="D">日</button><button data-i="W">週</button><button data-i="M">月</button>
@@ -746,6 +747,7 @@ async function select(sym) {
   const qt = QUOTES[sym] || {}, c = chg(qt.last, qt.prev, sym);
   $("title").textContent = `${nameOf(sym)}　${code(sym)}`;
   $("ind").textContent = qt.industry || "";
+  $("biz").textContent = qt.business ? "主力：" + qt.business : ""; $("biz").title = qt.business || "";
   $("quote").innerHTML = `<span class="${c.cls}">${fmt(qt.last, digits(qt.last))}　${c.t}</span>`;
   document.title = `${nameOf(sym)} ${code(sym)} - 看盤`;
   if (!cache[sym]) {

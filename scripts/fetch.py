@@ -272,6 +272,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     index, failed, seen = [], [], set()
     tw_map = tw_industries()
+    bz_path = ROOT / "business.json"   # 主力項目：手動整理的中文說明，沒有的用 Yahoo 公司簡介第一句
+    business = json.loads(bz_path.read_text(encoding="utf-8")) if bz_path.exists() else {}
     directory = tw_directory()
     dir_names = dict(directory)
     if directory:
@@ -297,7 +299,9 @@ def main():
             (OUT / fname(sym)).write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")),
                                           encoding="utf-8")
             c = [x for x in rec["daily"]["c"] if x is not None]
-            index.append({"symbol": sym, "name": name, "file": fname(sym), "industry": ind, "last": c[-1] if c else None,
+            biz = business.get(sym) or ("" if sym.startswith("^") or ind in ("ETF", "指數") else
+                                        re.split(r"(?<=\.)\s", (_info(sym).get("longBusinessSummary") or "").strip())[0][:120])
+            index.append({"symbol": sym, "name": name, "file": fname(sym), "industry": ind, "business": biz, "last": c[-1] if c else None,
                           "prev": c[-2] if len(c) > 1 else None, "date": rec["daily"]["t"][-1], "signals": signals(rec["daily"])})
     # 合理區間（股票才算；指數、ETF 不算）
     try:

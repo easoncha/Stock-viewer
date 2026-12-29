@@ -12,3 +12,4 @@
 - 資料：GitHub Actions 盤中每 30 分鐘用 yfinance 抓 Yahoo Finance，部署到 GitHub Pages
 
 資料僅供個人參考。
+- 主力項目：`business.json`（代號 → 中文說明，可自己改）；沒有寫的股票會用 Yahoo 公司簡介的第一句（英文）
