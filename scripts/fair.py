@@ -1,6 +1,6 @@
 """合理區間：近四季 EPS × 過去 24 個月本益比（第 10 百分位／中位數／第 90 百分位）。
 台股用 FinMind 的每日本益比（TaiwanStockPER）；美股用 Yahoo 的季度 EPS 自己算每日本益比。
-fair_overrides.json 裡的代號（例如 NVDA、聯發科）固定顯示「不適用」。"""
+fair_overrides.json 裡的代號（例如 NVDA、聯發科）值是字串時固定顯示「不適用」；是物件時用手動指定的 low／high。"""
 import json
 import sys
 import urllib.parse
@@ -65,7 +65,8 @@ def compute(records, overrides):
     items = {}
     for sym, daily in records:
         if sym in overrides:
-            items[sym] = {"low": None, "mid": None, "high": None, "note": overrides[sym]}
+            o = overrides[sym]  # 字串＝不適用的原因；物件＝手動指定的區間
+            items[sym] = o if isinstance(o, dict) else {"low": None, "mid": None, "high": None, "note": o}
             continue
         try:
             closes = {t: c for t, c in zip(daily["t"], daily["c"]) if c is not None}

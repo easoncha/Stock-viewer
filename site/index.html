@@ -146,7 +146,7 @@
         <button data-m="5">MA5</button><button data-m="10">MA10</button><button data-m="20">MA20</button><button data-m="60">MA60</button><button data-m="240">年線</button>
       </span>
       <span class="seg" id="inds"><button data-k="kd">KD</button><button data-k="rsi">RSI</button><button data-k="macd">MACD</button></span>
-      <button id="fairBtn" title="依自己五年本益比換算的區間，僅供參考">合理區間</button>
+      <button id="fairBtn" title="本益比換算的區間，僅供參考">合理區間</button>
       <button id="hline" title="開啟後在圖上點一下，加一條水平線">─ 水平線</button>
       <button id="trend" title="開啟後在圖上點兩下（起點、終點）畫趨勢線，會自動延伸到最新一根 K 棒；Esc 取消、Delete 刪掉最後一條">↗ 趨勢線</button>
       <button id="clear" title="清除這檔的水平線和趨勢線">清除線</button>
@@ -652,7 +652,7 @@ function drawAna() {
 function drawFair() {
   fairLines.forEach(l => candle.removePriceLine(l)); fairLines = [];
   const f = FAIR.items[S.sym]; if (!S.fair || !f || f.low == null) return;
-  [["上緣", f.high], ["中值", f.mid], ["下緣", f.low]].forEach(([t, p]) => fairLines.push(candle.createPriceLine(
+  [["上緣", f.high], ["中值", f.mid], ["下緣", f.low]].filter(x => x[1] != null).forEach(([t, p]) => fairLines.push(candle.createPriceLine(
     { price: p, title: t, color: "#0c8599", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed,
       axisLabelVisible: true })));
 }
@@ -662,7 +662,7 @@ function fairText() {
   if (f.low == null) return `<br><span class="fair">合理區間：${f.note}</span>`;
   const c = bars[bars.length - 1].close, d = digits(f.low);
   const pos = c > f.high ? "高於區間" : c < f.low ? "低於區間" : "區間內";
-  return `<br><span class="fair">合理區間 ${fmt(f.low, d)}–${fmt(f.high, d)}（中值 ${fmt(f.mid, d)}）　最新價${pos}　${f.note}，${FAIR.asof} 估算</span>`;
+  return `<br><span class="fair">合理區間 ${fmt(f.low, d)}–${fmt(f.high, d)}${f.mid == null ? "" : `（中值 ${fmt(f.mid, d)}）`}　最新價${pos}　${f.note}，${f.asof || FAIR.asof} 估算</span>`;
 }
 
 function draw() {
