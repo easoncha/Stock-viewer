@@ -119,6 +119,8 @@
   .ana.min .ah span:not(.tg) { display:none; }
   .ana.min .ab { display:none; }
   .ana .ab { padding:8px 10px 10px; }
+  .ana .fr { color:var(--muted); font-size:12px; line-height:1.5; margin:0 0 8px; }
+  .ana .fr b { color:var(--text); margin-right:6px; }
   .ana .pl .dt { color:var(--muted); font-size:11px; padding:1px 0 0 20px; }
   .ana .pl td:first-child { white-space:normal; }
   .ana .pl h4 { margin:10px 0 4px; font-size:12px; color:var(--text); }
@@ -701,12 +703,20 @@ function subLabels(i) {
 let ANA = { items: {} };
 function drawAna() {
   if (S.planOn) { drawPlan(); return; }
-  const box = $("ana"), a = ANA.items[S.sym];
-  if (!a) { box.classList.remove("show"); box.innerHTML = ""; return; }
+  const box = $("ana"), a = ANA.items[S.sym], ft = bars.length ? fairText() : "";
+  const esc0 = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  const fairRow = ft ? `<div class="fr"><b>合理區間</b>${esc0(ft)}</div>` : "";
+  if (!a) {
+    if (!ft) { box.classList.remove("show"); box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="ah"><b>📐 合理區間</b><span></span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div><div class="ab">${fairRow}</div>`;
+    box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
+    box.querySelector(".ah").onclick = () => { S.anaMin = !S.anaMin; save(); drawAna(); };
+    return;
+  }
   const cls = /紅燈|不做/.test(a.verdict) ? "red" : /暫緩|偏貴|等/.test(a.verdict) ? "wait" : "ok";
   const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
   box.innerHTML = `<div class="ah"><b>📋 ${esc(ANA.title || "每週分析結果")}</b><span>${esc(ANA.asof || "")}</span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div>` +
-    `<div class="ab"><div class="vd ${cls}">${esc(a.verdict)}${a.rank ? `<span class="rk">${esc(a.rank)}</span>` : ""}</div>` +
+    `<div class="ab"><div class="vd ${cls}">${esc(a.verdict)}${a.rank ? `<span class="rk">${esc(a.rank)}</span>` : ""}</div>${fairRow}` +
     `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
   box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
   box.querySelector(".ah").onclick = () => { S.anaMin = !S.anaMin; save(); drawAna(); };
@@ -789,7 +799,7 @@ async function drawPlan() {
     ["量能", v5 && av20 ? `5 日均量是 20 日均量的 ${(v5 / av20).toFixed(2)} 倍` : "—"],
     ["支撐", `20 日低 ${f(Math.min(...r20.map(x => x.l)))}、60 日低 ${f(Math.min(...r60.map(x => x.l)))}`],
     ["壓力", `20 日高 ${f(Math.max(...r20.map(x => x.h)))}、60 日高 ${f(Math.max(...r60.map(x => x.h)))}`],
-    ["合理區間", frTxt]];
+    ["合理區間", fairText() || frTxt]];
   // 市場情緒
   const mk = [];
   const idxSym = tw ? "^TWII" : "^GSPC", ir = dailyRows(await auxData(idxSym)), vr = dailyRows(await auxData("^VIX"));
@@ -830,10 +840,10 @@ function drawFair() {
 
 function fairText() {
   const f = FAIR.items[S.sym]; if (!S.fair || !f) return "";
-  if (f.low == null) return `<br><span class="fair">合理區間：${f.note}</span>`;
+  if (f.low == null) return f.note;
   const c = bars[bars.length - 1].close, d = digits(f.low);
   const pos = c > f.high ? "高於區間" : c < f.low ? "低於區間" : "區間內";
-  return `<br><span class="fair">合理區間 ${fmt(f.low, d)}–${fmt(f.high, d)}${f.mid == null ? "" : `（中值 ${fmt(f.mid, d)}）`}　最新價${pos}　${f.note}，${f.asof || FAIR.asof} 估算</span>`;
+  return `${fmt(f.low, d)}–${fmt(f.high, d)}${f.mid == null ? "" : `（中值 ${fmt(f.mid, d)}）`}，最新價${pos}。${f.note}，${f.asof || FAIR.asof} 估算`;
 }
 
 function draw() {
@@ -908,7 +918,7 @@ function legend(time) {
   const mas = MAS.filter(n => S.mas.includes(n)).map(n => {
     const v = bars.ma[n].get(b.time); return `<span class="ma${n}">${n === 240 ? "年線" : "MA" + n} ${fmt(v, d)}</span>`; }).join("　");
   $("legend").innerHTML = `${t}　開 ${fmt(b.open, d)}　高 ${fmt(b.high, d)}　低 ${fmt(b.low, d)}　收 <span class="${c.cls}">${fmt(b.close, d)}</span>` +
-    `　<span class="${c.cls}">${c.p || ""}</span>　量 ${fmt(isTW(S.sym) && S.sym !== "^TWII" ? b.volume / 1000 : b.volume, 0)}${isTW(S.sym) && S.sym !== "^TWII" ? " 張" : ""}<br>${mas}${fairText()}`;
+    `　<span class="${c.cls}">${c.p || ""}</span>　量 ${fmt(isTW(S.sym) && S.sym !== "^TWII" ? b.volume / 1000 : b.volume, 0)}${isTW(S.sym) && S.sym !== "^TWII" ? " 張" : ""}<br>${mas}`;
   subLabels(i);
 }
 
