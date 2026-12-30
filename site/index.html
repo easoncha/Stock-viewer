@@ -143,7 +143,11 @@
     .sub { flex-basis:92px; }
     aside { position:fixed; z-index:10; height:100vh; box-shadow:0 0 20px rgba(0,0,0,.25); }
     .bar .quote { width:100%; order:5; }
+    .bar.fold > :not(#toggle):not(.tblock):not(.quote):not(#foldBtn) { display:none; }
+    .bar.fold .biz { display:none; }
   }
+  #foldBtn { display:none; }
+  @media (max-width: 760px) { #foldBtn { display:inline-block; margin-left:auto; } }
 </style>
 </head>
 <body>
@@ -166,6 +170,7 @@
     <div class="bar">
       <button id="toggle" title="顯示／隱藏自選清單">☰</button>
       <span class="tblock"><span class="title" id="title">載入中…</span><span class="ind" id="ind"></span><span class="biz" id="biz"></span></span>
+      <button id="foldBtn" title="收起／展開功能鍵">⚙ 功能 ▾</button>
       <span class="quote" id="quote"></span>
       <span class="seg" id="ivals">
         <button data-i="60">60分</button><button data-i="D">日</button><button data-i="W">週</button><button data-i="M">月</button>
@@ -962,6 +967,12 @@ document.querySelectorAll("#mas button").forEach(b => b.onclick = () => {
 document.querySelectorAll("#inds button").forEach(b => b.onclick = () => {
   S.inds[b.dataset.k] = !S.inds[b.dataset.k]; save(); applyUI(); draw(); });
 $("fairBtn").onclick = () => { S.fair = !S.fair; save(); applyUI(); draw(); };
+function applyFold() {
+  document.querySelector(".bar").classList.toggle("fold", S.fold !== false);
+  $("foldBtn").textContent = S.fold !== false ? "⚙ 功能 ▾" : "⚙ 收起 ▴";
+}
+$("foldBtn").onclick = () => { S.fold = S.fold === false; save(); applyFold(); };
+applyFold();
 $("planBtn").onclick = () => { S.planOn = !S.planOn; save(); applyUI(); drawAna(); };
 $("hline").onclick = () => { toolOn = !toolOn; if (toolOn) { trendOn = false; trendA = null; clearPreview(); } applyUI(); };
 $("trend").onclick = () => { trendOn = !trendOn; trendA = null; clearPreview(); if (trendOn) toolOn = false; applyUI(); };
