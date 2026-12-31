@@ -88,6 +88,30 @@ def _codes(rows):
 
 
 PLAN_V = 2
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def apply_fwd_overrides(items):
+    """fwd_overrides.json：手動指定下一年度預估 EPS（取代 Yahoo 共識）。
+    成長率：有給 growth 就用；沒給就用 Yahoo 共識隱含的今年 EPS 換算。"""
+    try:
+        ov = json.load(open(os.path.join(ROOT, "fwd_overrides.json"), encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    for sym, o in ov.items():
+        if sym.startswith("_") or sym not in items:
+            continue
+        rec = items[sym]
+        y = rec.get("fwd_yahoo") or rec.get("fwd") or {}
+        if y.get("src", "").startswith("Yahoo"):
+            rec["fwd_yahoo"] = y
+        g = o.get("growth")
+        if g is None and y.get("eps") and y.get("growth") is not None:
+            base = y["eps"] / (1 + y["growth"] / 100)
+            g = round((o["eps"] / base - 1) * 100, 1)
+        rec["fwd"] = {"eps": o["eps"], "growth": g, "src": o.get("src", "手動"), "date": o.get("date"),
+                      "analysts": None}
+        print(f"  規劃 {sym} 預估 EPS 手動指定 {o['eps']}（成長 {g}%，Yahoo 共識 {y.get('eps')}）")
 
 
 def tw_alerts():
@@ -287,6 +311,7 @@ def build(symbols, industries, prev):
         f = rec.get("fwd") or {}
         print(f"  規劃 {sym:<10} 預估EPS {f.get('eps')} 成長 {f.get('growth')}%  營收 {rec.get('rev', {}).get('yoy3m')}%"
               f"  負債比 {rec.get('debt', {}).get('ratio')}%  事件 {rec.get('event', {}).get('date')}  警示 {rec.get('alerts')}")
+    apply_fwd_overrides(items)
     return {"v": PLAN_V, "updated": now.isoformat(timespec="seconds") if not fresh else prev["updated"],
             "alerts_checked": now.isoformat(timespec="seconds"), "items": items}
 
