@@ -226,18 +226,20 @@ let FAIR = { items: {} }, fairLines = [], subs = {}, syncing = false;
 
 // ---------- 工具 ----------
 const isTW = s => /\.(TW|TWO)$/.test(s) || s === "^TWII";
-const code = s => s.replace(/\.(TW|TWO)$/, "");
+const isJP = s => /\.T$/.test(s) || s === "^N225";
+const redUp = s => isTW(s) || isJP(s);   // 台股、日股紅漲綠跌；美股綠漲紅跌
+const code = s => s.replace(/\.(TW|TWO|T)$/, "");
 const fmt = (v, d) => v == null ? "—" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const digits = v => v == null ? 2 : (v >= 1000 ? 0 : v >= 100 ? 1 : 2);
 function chg(last, prev, sym) {
   if (last == null || prev == null || !prev) return { t: "", cls: "" };
-  const d = last - prev, p = d / prev * 100, pre = isTW(sym || S.sym) ? "" : "us-";
+  const d = last - prev, p = d / prev * 100, pre = redUp(sym || S.sym) ? "" : "us-";
   return { t: `${d >= 0 ? "+" : ""}${fmt(d, digits(last))}　${p >= 0 ? "+" : ""}${p.toFixed(2)}%`,
            p: `${p >= 0 ? "+" : ""}${p.toFixed(2)}%`, cls: d > 0 ? pre + "up" : d < 0 ? pre + "down" : "" };
 }
 function upDown(sym) {   // 台股紅漲綠跌，美股綠漲紅跌
   const cs = getComputedStyle(document.body), u = cs.getPropertyValue("--up").trim(), d = cs.getPropertyValue("--down").trim();
-  return isTW(sym) ? [u, d] : [d, u];
+  return redUp(sym) ? [u, d] : [d, u];
 }
 function tzOffset(ts, tz) {   // 該時區相對 UTC 的秒數（含夏令時間）
   const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour12: false, year: "numeric", month: "2-digit",
@@ -249,6 +251,7 @@ function tzOffset(ts, tz) {   // 該時區相對 UTC 的秒數（含夏令時間
 
 // ---------- 清單 ----------
 const TABNAME = { "每週分析結果": "分析結果" };
+const mkt = s => isTW(s) ? "台股" : isJP(s) ? "日股" : "美股";
 function renderTabs(q) {
   const box = $("tabs"); box.innerHTML = "";
   if (!WL.groups.some(g => g.name === S.tab)) {
@@ -333,11 +336,13 @@ function renderList() {
     const cands = addCandidates($("filter").value.trim());
     if (cands.length) {
       const h = document.createElement("li"); h.className = "grp";
-      h.textContent = FIXED.includes(S.tab) ? "加入新股票（台股放觀察中、美股放美股）" : `加入新股票（加到「${S.tab}」）`; ul.appendChild(h);
+      const tg = [...new Set(cands.map(([s]) => addTarget(s)))];
+      h.textContent = tg.length === 1 ? `加入新股票（加到「${TABNAME[tg[0]] || tg[0]}」）` : "加入新股票（依市場放進對應的分類）"; ul.appendChild(h);
       cands.forEach(([s, n]) => {
         const li = document.createElement("li"); li.className = "add";
         li.innerHTML = `<span class="nm"></span><span class="go">＋ 加入</span><span class="cd"></span>`;
-        li.querySelector(".nm").textContent = n; li.querySelector(".cd").textContent = code(s);
+        const mk = LANG === "ja" && !s.startsWith("^") ? "（" + mkt(s) + "）" : "";
+        li.querySelector(".nm").textContent = LANG === "ja" && /代號$/.test(n) ? trJa(n) : n; li.querySelector(".cd").textContent = code(s) + mk;
         li.onclick = () => requestAdd(s, n, li);
         ul.appendChild(li);
       });
@@ -383,8 +388,10 @@ function editNote(li, sym) {
 // ---------- 搜尋新股票並加入 ----------
 let DIR = null, DIRload = null;
 function loadDir() {
-  if (!DIRload) DIRload = fetch(`data/symbols.json?v=${encodeURIComponent(UPDATED)}`).then(r => r.json())
-    .then(d => DIR = d).catch(() => DIR = []);
+  // 日文畫面時一併搜尋東證上市股票（日股放前面）
+  const get = f => fetch(`data/${f}?v=${encodeURIComponent(UPDATED)}`).then(r => r.ok ? r.json() : []).catch(() => []);
+  if (!DIRload) DIRload = Promise.all([get("symbols.json"), LANG === "ja" ? get("symbols_jp.json") : []])
+    .then(([tw, jp]) => DIR = jp.concat(tw));
   return DIRload;
 }
 const REPO = (() => { const m = location.hostname.match(/^([^.]+)\.github\.io$/);
@@ -395,9 +402,10 @@ function addCandidates(q) {
   if (DIR) for (const [s, n] of DIR) {
     if (out.length >= 8) break;
     const c = code(s);
-    if ((c.startsWith(Q) || n.includes(q)) && !inList(s)) out.push([s, n]);
+    if ((c.startsWith(Q) || n.includes(q) || n.toUpperCase().includes(Q)) && !inList(s)) out.push([s, n]);
   }
-  if (/^[A-Z][A-Z.\-]{0,9}$/.test(Q) && !inList(Q) && !out.some(x => x[0] === Q)) out.push([Q, "美股代號"]);
+  if (/^[A-Z][A-Z.\-]{0,9}$/.test(Q) && !/\.T$/.test(Q) && !inList(Q) && !out.some(x => x[0] === Q)) out.push([Q, "美股代號"]);
+  if (/^[0-9][0-9A-Z]{3}\.T$/.test(Q) && !inList(Q) && !out.some(x => x[0] === Q)) out.push([Q, "日股代號"]);
   if (/^\^[A-Z0-9]{2,10}$/.test(Q) && !inList(Q)) out.push([Q, "指數代號"]);
   return out;
 }
@@ -474,8 +482,9 @@ async function removeSym(sym, group) {   // 只從這個分類移除，其他分
 const FIXED = ["每週分析結果", "指數"];   // 這兩類不放手動加入的股票
 function addTarget(sym) {   // 加到目前所在的分類；分析結果、指數頁籤時照市場放
   if (sym.startsWith("^")) return "指數";
-  if (S.tab && !FIXED.includes(S.tab) && !(S.tab === "台股" && !isTW(sym)) && !(S.tab === "美股" && isTW(sym))) return S.tab;
-  return isTW(sym) ? "觀察中" : "美股";
+  const m = mkt(sym);
+  if (S.tab && !FIXED.includes(S.tab) && !(["台股", "美股", "日股"].includes(S.tab) && S.tab !== m)) return S.tab;
+  return m === "台股" ? "觀察中" : m;
 }
 async function createGroup(name) {
   name = name.trim().slice(0, 20);
@@ -608,7 +617,7 @@ function aggregate(daily, unit) {
 function toBars(rec, ival) {
   if (ival === "60") {
     const h = rec.hourly; if (!h) return [];
-    const tz = isTW(rec.symbol) ? "Asia/Taipei" : "America/New_York";
+    const tz = isTW(rec.symbol) ? "Asia/Taipei" : isJP(rec.symbol) ? "Asia/Tokyo" : "America/New_York";
     return h.t.map((t, i) => ({ time: t + tzOffset(t, tz), open: h.o[i], high: h.h[i], low: h.l[i], close: h.c[i], volume: h.v[i] }))
               .filter(b => b.open != null && b.close != null);
   }
@@ -791,12 +800,12 @@ async function drawPlan() {
     const al = P.alerts;
     const hits = al ? Object.keys(al).filter(k => al[k]) : [], miss = !al || Object.values(al).some(v => v == null);
     red.push(["處置股、注意股、全額交割股", hits.length ? "red" : miss ? "miss" : "ok", hits.length ? hits.join("、") : miss ? "名單抓不到" : "都不是"]);
-  } else red.push(["處置股、注意股、全額交割股", "na", "美股不適用"]);
+  } else red.push(["處置股、注意股、全額交割股", "na", `${mkt(sym)}不適用`]);
   const ch20 = n > 21 ? pct(last, C[n - 22]) : null;
   yel.push(["近一個月漲逾 30%", ch20 == null ? "miss" : ch20 > 30 ? "yellow" : "ok", `近 21 個交易日 ${sp(ch20)}`]);
   const av20 = n >= 20 ? avg(R.slice(-20).map(x => x.v)) : null;
   if (tw) yel.push(["日均量低於 500 張", av20 == null ? "miss" : av20 / 1000 < 500 ? "yellow" : "ok", av20 == null ? "—" : `20 日均量 ${fmt(av20 / 1000, 0)} 張`]);
-  else yel.push(["日均量低於 500 張", "na", "美股不適用"]);
+  else yel.push(["日均量低於 500 張", "na", `${mkt(sym)}不適用`]);
   const db = P.debt;
   yel.push(["非金融股負債比超過 70%", P.fin ? "na" : !db ? "miss" : db.ratio > 70 ? "yellow" : "ok",
     P.fin ? "金融股不適用" : db ? `負債比 ${db.ratio}%（${db.period}）` : "沒有負債資料"]);
@@ -827,17 +836,18 @@ async function drawPlan() {
     ["合理區間", fairText() || frTxt]];
   // 市場情緒
   const mk = [];
-  const idxSym = tw ? "^TWII" : "^GSPC", ir = dailyRows(await auxData(idxSym)), vr = dailyRows(await auxData("^VIX"));
+  const jp = isJP(sym), idxSym = tw ? "^TWII" : jp ? "^N225" : "^GSPC", ir = dailyRows(await auxData(idxSym)), vr = dailyRows(await auxData("^VIX"));
   if (S.sym !== sym) return;
   if (ir.length >= 60) { const ic = ir.map(x => x.c), im = avg(ic.slice(-60)), il = ic[ic.length - 1];
-    mk.push([tw ? "加權指數" : "S&P 500", `${fmt(il, 0)}，在季線${il >= im ? "上" : "下"}方 ${sp(pct(il, im))}`]); }
+    mk.push([tw ? "加權指數" : jp ? "日經平均" : "S&P 500", `${fmt(il, 0)}，在季線${il >= im ? "上" : "下"}方 ${sp(pct(il, im))}`]); }
   if (vr.length) { const vl = vr[vr.length - 1].c; mk.push(["VIX", `${vl.toFixed(1)}（${vl < 15 ? "偏低、市場樂觀" : vl < 20 ? "正常" : vl < 30 ? "偏高、市場緊張" : "很高、恐慌"}）`]); }
   if (P.inst5) mk.push(["三大法人（近 5 日）", `外資 ${fmt(P.inst5.外資, 0)}、投信 ${fmt(P.inst5.投信, 0)}、自營商 ${fmt(P.inst5.自營商, 0)} 張`]);
   if (P.margin5) mk.push(["融資（近 5 日）", `${P.margin5.change >= 0 ? "增加" : "減少"} ${fmt(Math.abs(P.margin5.change), 0)} 張，餘額 ${fmt(P.margin5.balance, 0)} 張`]);
   const icon = { red: "🔴", yellow: "🟡", ok: "✅", na: "➖", miss: "⚪" };
   const rows = arr => arr.map(([k, st, v]) => `<tr><td colspan="2">${icon[st]} ${esc(k)}<div class="dt">${esc(v)}</div></td></tr>`).join("");
   const kv = arr => arr.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
-  const news = tw ? [["Yahoo 新聞", `https://tw.stock.yahoo.com/quote/${sym}/news`], ["公開資訊觀測站", "https://mops.twse.com.tw/mops/web/t05st01"]]
+  const news = jp ? [["Yahoo!ファイナンス", `https://finance.yahoo.co.jp/quote/${sym}/news`], ["適時開示（TDnet）", "https://www.release.tdnet.info/inbs/I_main_00.html"]]
+             : tw ? [["Yahoo 新聞", `https://tw.stock.yahoo.com/quote/${sym}/news`], ["公開資訊觀測站", "https://mops.twse.com.tw/mops/web/t05st01"]]
                   : [["Yahoo Finance 新聞", `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/news`], ["SEC 公告", `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&ticker=${encodeURIComponent(sym)}`]];
   box.innerHTML = `<div class="ah"><b>🧭 依規劃分析</b><span>${esc(PLAN.updated ? new Date(PLAN.updated).toLocaleDateString("zh-TW") : "")}</span><span class="tg">關閉 ✕</span></div>` +
     `<div class="ab pl"><div class="vd pv ${vc}">${esc(verdict)}</div>` +
@@ -1048,7 +1058,7 @@ const JA_EXACT = {   // 整段文字完全相同才換（單字、容易誤換�
 };
 const JA = {   // 片語替換（長的先換）
   "看盤": "株価チャート", "自選清單": "ウォッチリスト", "編輯清單": "リストを編集", "到 GitHub 編輯 watchlist.json": "GitHub で watchlist.json を編集",
-  "搜尋或加入股票（代號、名稱）": "銘柄を検索・追加（コード、銘柄名）",
+  "搜尋或加入股票（代號、名稱）": "銘柄を検索・追加（コード、銘柄名。日本株も可）",
   "貼上 GitHub 金鑰後，加入、移除股票都會直接完成，不用另開 GitHub 頁面。金鑰只存在這個瀏覽器。":
     "GitHub トークンを貼り付けると、銘柄の追加・削除がこの画面だけで完了します。トークンはこのブラウザにのみ保存されます。",
   "清除金鑰": "トークンを削除", "建立金鑰": "トークンを作成", "顯示／隱藏自選清單": "ウォッチリストの表示／非表示",
@@ -1070,7 +1080,7 @@ const JA = {   // 片語替換（長的先換）
   "MACD轉強": "MACD 好転", "MACD轉弱": "MACD 悪化", "KD過熱": "KD 過熱", "KD高檔鈍化": "KD 高値張り付き", "高檔鈍化": "高値張り付き", "KD低檔": "KD 底値圏",
   "MACD 柱狀體連續縮小後轉為放大（跌勢減弱、可能轉強）": "MACD ヒストグラムが縮小後に拡大へ転換（下落の勢いが弱まり、好転の可能性）",
   "MACD 柱狀體連續放大後轉為縮小（漲勢減弱、可能轉弱）": "MACD ヒストグラムが拡大後に縮小へ転換（上昇の勢いが弱まり、悪化の可能性）",
-  "加入新股票（台股放觀察中、美股放美股）": "新しい銘柄を追加（台湾株は注目中、米国株は米国株へ）", "加入新股票（加到「": "新しい銘柄を追加（「",
+  "加入新股票（台股放觀察中、美股放美股）": "新しい銘柄を追加（台湾株は注目中、米国株は米国株へ）", "加入新股票（加到「": "新しい銘柄を追加（「", "加入新股票（依市場放進對應的分類）": "新しい銘柄を追加（市場ごとのリストへ）",
   "」）": "」に追加）", "＋ 加入": "＋ 追加", "輸入備註，Enter 儲存、Esc 取消；清空就刪除": "メモを入力：Enter で保存、Esc で取消、空にすると削除",
   "美股代號": "米国株コード", "指數代號": "指数コード", "金鑰無效或沒有這個 repo 的寫入權限": "トークンが無効か、この repo への書き込み権限がありません",
   "讀取清單失敗（": "リストの読み込みに失敗（", "寫入失敗，請稍後再試": "書き込みに失敗しました。しばらくしてから再試行してください", "寫入失敗（": "書き込みに失敗（",
@@ -1094,7 +1104,8 @@ const JA = {   // 片語替換（長的先換）
   "PEG 大於 2": "PEG が 2 超", "預估明年仍虧損（EPS ": "来期も赤字予想（EPS ", "），PEG 算不出來": "）、PEG は算出不可",
   "預估獲利零成長或衰退，PEG 算不出來（見黃燈）": "利益が横ばい・減益予想のため PEG は算出不可（黄信号を参照）", "沒有預估 EPS": "予想 EPS なし",
   "處置股、注意股、全額交割股": "処置銘柄・注意銘柄・全額決済銘柄", "名單抓不到": "リストを取得できません", "都不是": "いずれも該当なし",
-  "美股不適用": "米国株は対象外", "近一個月漲逾 30%": "直近1ヶ月で30%超の上昇", "近 21 個交易日 ": "直近21営業日 ",
+  "美股不適用": "米国株は対象外", "日股不適用": "日本株は対象外", "日股代號": "日本株コード", "日股": "日本株",
+  "日經平均": "日経平均", "（台股）": "（台湾株）", "（美股）": "（米国株）", "（日股）": "（日本株）", "近一個月漲逾 30%": "直近1ヶ月で30%超の上昇", "近 21 個交易日 ": "直近21営業日 ",
   "日均量低於 500 張": "1日平均出来高が500単位（50万株）未満", "非金融股負債比超過 70%": "非金融株で負債比率が70%超",
   "金融股不適用": "金融株は対象外", "負債比 ": "負債比率 ", "沒有負債資料": "負債データなし", "兩週內有財報或法說會": "2週間以内に決算発表・説明会",
   "天後）": "日後）", "沒有日期": "日付なし", "所屬產業已佔總資產逾 50%": "同じ業種が総資産の50%超",

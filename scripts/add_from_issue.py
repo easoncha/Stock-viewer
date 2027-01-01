@@ -44,7 +44,7 @@ def main(title):
         sym += ".TW"
     wl = json.loads(WL.read_text(encoding="utf-8"))
     if not group:
-        group = "指數" if sym.startswith("^") else "觀察中" if sym.endswith((".TW", ".TWO")) else "美股"
+        group = "指數" if sym.startswith("^") else "觀察中" if sym.endswith((".TW", ".TWO")) else "日股" if sym.endswith(".T") else "美股"
     g = next((g for g in wl["groups"] if g["name"] == group), None)
     if g is not None and any(it[0] == sym for it in g["items"]):  # 各分類分開，只檢查同一分類
         print(f"{sym} 已在「{group}」裡")

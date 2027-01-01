@@ -142,6 +142,38 @@ def tw_directory():
     return out
 
 
+JP_IND = {}   # 東證代號 → 33 業種（日文）
+
+
+def jp_directory():
+    """東證上市銘柄一覽（JPX 每月更新的 Excel）：給日文畫面搜尋日股用"""
+    import io
+    import pandas as pd
+    try:
+        page = urllib.request.urlopen(urllib.request.Request(
+            "https://www.jpx.co.jp/markets/statistics-equities/misc/01.html", headers={"User-Agent": "Mozilla/5.0"}),
+            timeout=30).read().decode("utf-8", "ignore")
+        m = re.search(r'href="([^"]+data_j\.xls)"', page)
+        url = "https://www.jpx.co.jp" + m.group(1) if m else \
+            "https://www.jpx.co.jp/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_j.xls"
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
+        df = pd.read_excel(io.BytesIO(raw), dtype=str)
+        out = []
+        for _, r in df.iterrows():
+            c, n = str(r.get("コード", "")).strip(), str(r.get("銘柄名", "")).strip()
+            if not re.fullmatch(r"[0-9][0-9A-Z]{3}", c) or not n:
+                continue
+            out.append([c + ".T", n])
+            mk, ind = str(r.get("市場・商品区分", "")), str(r.get("33業種区分", "")).strip()
+            JP_IND[c] = "ETF" if "ETF" in mk or "ETN" in mk else "REIT" if "REIT" in mk else \
+                (ind if ind and ind not in ("-", "nan") else "")
+        print(f"  東證銘柄一覽：{len(out)} 檔")
+        return out
+    except Exception as e:
+        print(f"  東證銘柄一覽抓取失敗：{e}", file=sys.stderr)
+        return []
+
+
 def industry(sym, tw_map, manual=None):
     if manual:
         return manual
@@ -153,6 +185,8 @@ def industry(sym, tw_map, manual=None):
             return tw_map[code]
         if code.startswith("00"):
             return "ETF"
+    if sym.endswith(".T") and JP_IND.get(sym[:-2]):
+        return JP_IND[sym[:-2]]
     info = _info(sym)
     if info.get("quoteType") == "ETF":
         return "ETF"
@@ -275,10 +309,14 @@ def main():
     bz_path = ROOT / "business.json"   # 主力項目：手動整理的中文說明，沒有的用 Yahoo 公司簡介第一句
     business = json.loads(bz_path.read_text(encoding="utf-8")) if bz_path.exists() else {}
     directory = tw_directory()
-    dir_names = dict(directory)
+    jp_dir = jp_directory()
+    dir_names = dict(directory + jp_dir)
     if directory:
         (OUT / "symbols.json").write_text(json.dumps(directory, ensure_ascii=False, separators=(",", ":")),
                                           encoding="utf-8")
+    if jp_dir:
+        (OUT / "symbols_jp.json").write_text(json.dumps(jp_dir, ensure_ascii=False, separators=(",", ":")),
+                                             encoding="utf-8")
     for g in wl["groups"]:
         for it in g["items"]:
             sym, name = it[0], (it[1] if len(it) > 1 else "")
@@ -323,14 +361,17 @@ def main():
                                        encoding="utf-8")
     except Exception as e:
         print(f"  規劃資料整體失敗：{e}", file=sys.stderr)
-    # 市場情緒：VIX（不放進自選清單，只給網頁讀）
-    try:
-        d, _ = fetch("^VIX")
-        if d is not None:
-            (OUT / fname("^VIX")).write_text(json.dumps({"symbol": "^VIX", "daily": pack(d)}, separators=(",", ":")),
-                                             encoding="utf-8")
-    except Exception as e:
-        print(f"  VIX 失敗：{e}", file=sys.stderr)
+    # 市場情緒：VIX 與各市場大盤（不在自選清單的才另外抓，只給網頁讀）
+    for aux in ["^VIX", "^N225", "^GSPC", "^TWII"]:
+        if aux in seen:
+            continue
+        try:
+            d, _ = fetch(aux)
+            if d is not None:
+                (OUT / fname(aux)).write_text(json.dumps({"symbol": aux, "daily": pack(d)}, separators=(",", ":")),
+                                              encoding="utf-8")
+        except Exception as e:
+            print(f"  {aux} 失敗：{e}", file=sys.stderr)
     meta = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "quotes": index, "failed": failed}
     (OUT / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
