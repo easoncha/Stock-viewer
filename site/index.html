@@ -753,7 +753,7 @@ function drawAna() {
   }
   const cls = /紅燈|不做/.test(a.verdict) ? "red" : /暫緩|偏貴|等/.test(a.verdict) ? "wait" : "ok";
   const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-  box.innerHTML = `<div class="ah"><b>📋 ${esc(ANA.title || "每週分析結果")}</b><span>${esc(ANA.asof || "")}</span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div>` +
+  box.innerHTML = `<div class="ah"><b>📋 ${esc(ANA.title || "每週分析結果")}</b><span>${esc(a.asof || ANA.asof || "")}</span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div>` +
     `<div class="ab"><div class="vd ${cls}">${esc(a.verdict)}${a.rank ? `<span class="rk">${esc(a.rank)}</span>` : ""}</div>${fairRow}` +
     `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
   box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
