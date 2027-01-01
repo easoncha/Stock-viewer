@@ -56,7 +56,7 @@ jobs:
           fi
       - name: 取得最新清單
         run: git pull --rebase origin main || true
-      - run: pip install yfinance xlrd
+      - run: pip install yfinance xlrd openpyxl
       - run: python scripts/fetch.py
       - name: 收盤後技術面篩選
         run: |

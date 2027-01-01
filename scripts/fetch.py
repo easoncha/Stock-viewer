@@ -153,9 +153,11 @@ def jp_directory():
         page = urllib.request.urlopen(urllib.request.Request(
             "https://www.jpx.co.jp/markets/statistics-equities/misc/01.html", headers={"User-Agent": "Mozilla/5.0"}),
             timeout=30).read().decode("utf-8", "ignore")
-        m = re.search(r'href="([^"]+data_j\.xls)"', page)
-        url = "https://www.jpx.co.jp" + m.group(1) if m else \
-            "https://www.jpx.co.jp/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_j.xls"
+        from urllib.parse import urljoin
+        base = "https://www.jpx.co.jp/markets/statistics-equities/misc/01.html"
+        m = re.search(r'href="([^"]+data_j\.xlsx?)"', page)   # 2026 年底起是 .xlsx
+        url = urljoin(base, m.group(1)) if m else urljoin(base, "tvdivq0000001vg2-att/data_j.xlsx")
+        print(f"  東證銘柄一覽：{url}")
         raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
         df = pd.read_excel(io.BytesIO(raw), dtype=str)
         out = []
