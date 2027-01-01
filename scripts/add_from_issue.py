@@ -19,7 +19,19 @@ def new_group(name):
     print(f"已新增分類「{name}」")
 
 
+def star(sym, on):
+    wl = json.loads(WL.read_text(encoding="utf-8"))
+    s = set(wl.get("stars", []))
+    s.add(sym) if on else s.discard(sym)
+    wl["stars"] = sorted(s)
+    WL.write_text(json.dumps(wl, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def main(title):
+    s = re.match(r"\s*(加星號|取消星號)[:：]\s*([A-Za-z0-9.\-]+)\s*$", title)
+    if s:
+        star(s.group(2).upper(), s.group(1) == "加星號")
+        return
     g = re.match(r"\s*新增分類[:：]\s*(.{1,20}?)\s*$", title)
     if g:
         new_group(g.group(1))

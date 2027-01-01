@@ -16,6 +16,10 @@ on:
     - cron: "5,35 14-21 * * 1-5"
     # 美股收盤後補一次
     - cron: "20 22 * * 1-5"
+    # GitHub 排程常延遲或漏跑，收盤後多排幾次（台北 15:50、07:40、09:20）
+    - cron: "50 7 * * 1-5"
+    - cron: "40 23 * * 1-5"
+    - cron: "20 1 * * 2-6"
 
 permissions:
   contents: write
@@ -29,7 +33,7 @@ jobs:
     if: >-
       github.event_name != 'issues' ||
       (github.event.issue.user.login == github.repository_owner &&
-       (startsWith(github.event.issue.title, '加入自選') || startsWith(github.event.issue.title, '新增分類')))
+       (startsWith(github.event.issue.title, '加入自選') || startsWith(github.event.issue.title, '新增分類') || startsWith(github.event.issue.title, '加星號') || startsWith(github.event.issue.title, '取消星號')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +57,15 @@ jobs:
         run: git pull --rebase origin main || true
       - run: pip install yfinance
       - run: python scripts/fetch.py
+      - name: 收盤後技術面篩選
+        run: |
+          python scripts/screen.py
+          if ! git diff --quiet -- watchlist.json site/analysis.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "分析結果：收盤後自動篩選" watchlist.json site/analysis.json
+            git pull --rebase --autostash origin main && git push || echo "推送失敗，下次再試"
+          fi
       - run: cp watchlist.json site/
       - uses: actions/upload-pages-artifact@v3
         with:

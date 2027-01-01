@@ -300,8 +300,8 @@ function renderList() {
       li.innerHTML = `<button class="st" title="標記星號"></button><button class="ne" title="備註">📝</button>` +
         `<span class="nm"></span><span class="px ${c.cls}"></span><span class="cd"></span><span class="ch ${c.cls}"></span><button class="x" title="從自選移除">✕</button>`;
       const mk = S.marks[s] || {};
-      const stb = li.querySelector(".st"); stb.textContent = mk.star ? "★" : "☆"; stb.classList.toggle("on", !!mk.star);
-      stb.onclick = ev => { ev.stopPropagation(); setMark(s, { star: !mk.star }); renderList(); };
+      const stb = li.querySelector(".st"); const on = starred(s); stb.textContent = on ? "★" : "☆"; stb.classList.toggle("on", on);
+      stb.onclick = ev => { ev.stopPropagation(); toggleStar(s, !on); };
       const neb = li.querySelector(".ne"); neb.classList.toggle("on", !!mk.note);
       neb.title = mk.note ? "修改備註" : "加備註";
       neb.onclick = ev => { ev.stopPropagation(); editNote(li, s); };
@@ -351,6 +351,22 @@ function setMark(sym, patch) {
   if (!m.note) delete m.note;
   if (Object.keys(m).length) S.marks[sym] = m; else delete S.marks[sym];
   save();
+}
+// 自動篩選清單裡的股票，星號要存到 watchlist.json，收盤後的篩選才看得到
+const inPool = s => ((WL.auto || {}).pool || []).some(x => x[0] === s);
+const starred = s => inPool(s) ? (WL.stars || []).includes(s) : !!(S.marks[s] || {}).star;
+async function toggleStar(s, on) {
+  if (!inPool(s)) { setMark(s, { star: on }); renderList(); return; }
+  const apply = wl => { const set = new Set(wl.stars || []); if (set.has(s) === on) return false;
+    on ? set.add(s) : set.delete(s); wl.stars = [...set]; return true; };
+  const title = `${on ? "加星號" : "取消星號"}：${s}`;
+  if (!getTok()) {
+    window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(title)}` +
+      `&body=${encodeURIComponent("按下方「Create」送出後，約 3 分鐘生效。")}`, "_blank", "noopener");
+    note("在 GitHub 按「Create」送出後，星號約 3 分鐘生效（重新整理網頁）。"); return;
+  }
+  try { await editWatchlist(apply, title); apply(WL); setMark(s, { star: on }); renderList(); }
+  catch (e) { note(e.message); }
 }
 function editNote(li, sym) {
   if (li.querySelector("input.nte")) return;
@@ -443,8 +459,11 @@ async function removeSym(sym, group) {   // 只從這個分類移除，其他分
   try {
     const drop = g => { if (g.name !== group) return false; const n = g.items.length;
       g.items = g.items.filter(x => x[0] !== sym); return g.items.length !== n; };
-    await editWatchlist(wl => wl.groups.map(drop).some(Boolean), `移除自選：${sym}（${group}）`);
-    WL.groups.forEach(drop);
+    // 從分析結果手動移除時，一併退出自動篩選，收盤後才不會又加回來
+    const unpool = wl => { if (group !== "每週分析結果" || !wl.auto) return;
+      wl.auto.pool = wl.auto.pool.filter(x => x[0] !== sym); wl.stars = (wl.stars || []).filter(x => x !== sym); };
+    await editWatchlist(wl => { unpool(wl); return wl.groups.map(drop).some(Boolean); }, `移除自選：${sym}（${group}）`);
+    unpool(WL); WL.groups.forEach(drop);
     note(`已從「${TABNAME[group] || group}」移除 ${nameOf(sym)}。`);
     const cur = WL.groups.find(g => g.name === S.tab);
     if (S.sym === sym && cur && cur.items.length) select(cur.items[0][0]);
