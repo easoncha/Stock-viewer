@@ -189,6 +189,7 @@
       <button id="trend" title="開啟後在圖上點兩下（起點、終點）畫趨勢線，會自動延伸到最新一根 K 棒；Esc 取消、Delete 刪掉最後一條">↗ 趨勢線</button>
       <button id="clear" title="清除這檔的水平線和趨勢線">清除線</button>
       <span class="sp"></span>
+      <button id="langBtn">日本語</button>
       <button id="theme">🌙</button>
     </div>
     <div class="body">
@@ -710,7 +711,7 @@ function drawAna() {
   if (S.planOn) { drawPlan(); return; }
   const box = $("ana"), a = ANA.items[S.sym], ft = bars.length ? fairText() : "";
   const esc0 = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-  const fairRow = ft ? `<div class="fr"><b>合理區間</b>${esc0(ft)}</div>` : "";
+  const fairRow = ft ? `<div class="fr"><b>合理區間</b><span>${esc0(ft)}</span></div>` : "";
   if (!a) {
     if (!ft) { box.classList.remove("show"); box.innerHTML = ""; return; }
     box.innerHTML = `<div class="ah"><b>📐 合理區間</b><span></span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div><div class="ab">${fairRow}</div>`;
@@ -722,7 +723,7 @@ function drawAna() {
   const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
   box.innerHTML = `<div class="ah"><b>📋 ${esc(ANA.title || "每週分析結果")}</b><span>${esc(a.asof || ANA.asof || "")}</span><span class="tg">${S.anaMin ? "展開 ◂" : "收合 ▸"}</span></div>` +
     `<div class="ab"><div class="vd ${cls}">${esc(a.verdict)}${a.rank ? `<span class="rk">${esc(a.rank)}</span>` : ""}</div>${fairRow}` +
-    `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
+    `<table>${(a.rows || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="raw">${esc(v)}</td></tr>`).join("")}</table></div>`;
   box.classList.add("show"); box.classList.toggle("min", !!S.anaMin);
   box.querySelector(".ah").onclick = () => { S.anaMin = !S.anaMin; save(); drawAna(); };
 }
@@ -820,7 +821,7 @@ async function drawPlan() {
   const news = tw ? [["Yahoo 新聞", `https://tw.stock.yahoo.com/quote/${sym}/news`], ["公開資訊觀測站", "https://mops.twse.com.tw/mops/web/t05st01"]]
                   : [["Yahoo Finance 新聞", `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/news`], ["SEC 公告", `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&ticker=${encodeURIComponent(sym)}`]];
   box.innerHTML = `<div class="ah"><b>🧭 依規劃分析</b><span>${esc(PLAN.updated ? new Date(PLAN.updated).toLocaleDateString("zh-TW") : "")}</span><span class="tg">關閉 ✕</span></div>` +
-    `<div class="ab pl"><div class="vd ${vc}">${esc(verdict)}</div>` +
+    `<div class="ab pl"><div class="vd pv ${vc}">${esc(verdict)}</div>` +
     `<h4>估值（預估本益比與 PEG）</h4><table>${kv([
       ["預估 EPS", fw.eps != null ? `${fmt(fw.eps, 2)}（成長 ${sp(fw.growth)}${fw.analysts ? `，${fw.analysts} 位分析師` : ""}）` : "缺資料"],
       ["預估本益比", fpe ? `${fpe.toFixed(1)} 倍；預估下修 30% 時 ${fpe30.toFixed(1)} 倍` : "缺資料"],
@@ -1010,6 +1011,153 @@ document.addEventListener("keydown", e => {
   i = i < 0 ? 0 : Math.min(syms.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)));
   if (syms[i] !== S.sym) select(syms[i]);
 });
+
+// ---------- 日本語版（?lang=ja 或右上「日本語」切換；股票名稱、主要事業、每週分析內容維持中文） ----------
+const LANG = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (q) { try { localStorage.setItem("kanpan_lang", q); } catch (e) {} return q; }
+  try { return localStorage.getItem("kanpan_lang") || "zh"; } catch (e) { return "zh"; }
+})();
+const JA_EXACT = {   // 整段文字完全相同才換（單字、容易誤換的詞）
+  "日": "日足", "週": "週足", "月": "月足", "60分": "60分足", "1月": "1ヶ月", "3月": "3ヶ月", "6月": "6ヶ月",
+  "今年": "年初来", "1年": "1年", "5年": "5年", "全部": "全期間", "上": "上", "下": "下", "估值": "バリュエーション",
+  "風險": "リスク", "技術": "テクニカル", "等待": "待ち条件", "等待／壓力": "待ち条件／上値抵抗", "時間": "日程", "壓力": "上値抵抗",
+  "支撐": "下値支持", "來源": "出所", "新聞": "ニュース", "圖表": "チャート", "量能": "出来高", "季線": "60日線",
+  "年線": "240日線", "PEG": "PEG", "台股": "台湾株", "美股": "米国株", "指數": "指数", "觀察中": "注目中",
+  "分析結果": "分析結果", "儲存": "保存", "備註": "メモ", "中值": "中央値", "上緣": "上限", "下緣": "下限",
+  "增加": "増加", "減少": "減少", "正常": "通常", "金鑰": "トークン", "代號": "コード", "52 週": "52週",
+};
+const JA = {   // 片語替換（長的先換）
+  "看盤": "株価チャート", "自選清單": "ウォッチリスト", "編輯清單": "リストを編集", "到 GitHub 編輯 watchlist.json": "GitHub で watchlist.json を編集",
+  "搜尋或加入股票（代號、名稱）": "銘柄を検索・追加（コード、銘柄名）",
+  "貼上 GitHub 金鑰後，加入、移除股票都會直接完成，不用另開 GitHub 頁面。金鑰只存在這個瀏覽器。":
+    "GitHub トークンを貼り付けると、銘柄の追加・削除がこの画面だけで完了します。トークンはこのブラウザにのみ保存されます。",
+  "清除金鑰": "トークンを削除", "建立金鑰": "トークンを作成", "顯示／隱藏自選清單": "ウォッチリストの表示／非表示",
+  "載入中…": "読み込み中…", "收起／展開功能鍵": "ボタンを隠す／表示", "功能 ▾": "機能 ▾", "收起 ▴": "隠す ▴",
+  "本益比換算的區間，僅供參考": "PER から換算したレンジ（参考値）", "合理區間": "適正株価レンジ",
+  "依「加減碼規劃流程」的步驟和風險門檻檢查這一檔": "売買計画の手順とリスク基準でこの銘柄をチェック",
+  "依規劃分析": "売買計画チェック", "開啟後在圖上點一下，加一條水平線": "オンにしてチャートをクリックすると水平線を追加",
+  "開啟後在圖上點兩下（起點、終點）畫趨勢線，會自動延伸到最新一根 K 棒；Esc 取消、Delete 刪掉最後一條":
+    "オンにしてチャートを2回クリック（始点・終点）するとトレンドラインを描画し、最新のローソク足まで延長します。Esc で取消、Delete で最後の1本を削除",
+  "趨勢線": "トレンドライン", "清除這檔的水平線和趨勢線": "この銘柄の水平線とトレンドラインを消去", "清除線": "線を消去",
+  "每週分析結果": "週次分析", "空的分類可以刪除": "空のリストは削除できます", "刪除這個空分類": "この空のリストを削除",
+  "＋ 新增清單": "＋ リストを追加", "新增一個自己的分類": "自分のリストを追加", "分類名稱，按 Enter": "リスト名を入力して Enter",
+  "這個分類還沒有股票。在上面的搜尋框輸入代號或名稱，按「＋ 加入」就會放進這裡。":
+    "このリストにはまだ銘柄がありません。上の検索欄にコードか銘柄名を入力し、「＋ 追加」を押すとここに入ります。",
+  "標記星號": "スターを付ける", "從自選移除": "ウォッチリストから削除", "修改備註": "メモを編集", "加備註": "メモを追加",
+  "」移除（其他分類不受影響）": "」から削除（他のリストには影響しません）", "從「": "「", "台股": "台湾株", "美股": "米国株",
+  "收盤": "終値", "指數": "指数", "半導體設備與材料": "半導体製造装置・材料", "，": "、", "資料更新中…": "データ更新中…",
+  "季線上": "60日線より上", "季線下": "60日線より下", "MACD金叉": "MACD ゴールデンクロス", "MACD死叉": "MACD デッドクロス",
+  "MACD轉強": "MACD 好転", "MACD轉弱": "MACD 悪化", "KD過熱": "KD 過熱", "KD高檔鈍化": "KD 高値張り付き", "高檔鈍化": "高値張り付き", "KD低檔": "KD 底値圏",
+  "MACD 柱狀體連續縮小後轉為放大（跌勢減弱、可能轉強）": "MACD ヒストグラムが縮小後に拡大へ転換（下落の勢いが弱まり、好転の可能性）",
+  "MACD 柱狀體連續放大後轉為縮小（漲勢減弱、可能轉弱）": "MACD ヒストグラムが拡大後に縮小へ転換（上昇の勢いが弱まり、悪化の可能性）",
+  "加入新股票（台股放觀察中、美股放美股）": "新しい銘柄を追加（台湾株は注目中、米国株は米国株へ）", "加入新股票（加到「": "新しい銘柄を追加（「",
+  "」）": "」に追加）", "＋ 加入": "＋ 追加", "輸入備註，Enter 儲存、Esc 取消；清空就刪除": "メモを入力：Enter で保存、Esc で取消、空にすると削除",
+  "美股代號": "米国株コード", "指數代號": "指数コード", "金鑰無效或沒有這個 repo 的寫入權限": "トークンが無効か、この repo への書き込み権限がありません",
+  "讀取清單失敗（": "リストの読み込みに失敗（", "寫入失敗，請稍後再試": "書き込みに失敗しました。しばらくしてから再試行してください", "寫入失敗（": "書き込みに失敗（",
+  "資料已更新。": "データを更新しました。", "加入中…": "追加中…", "已加入 ": "追加しました：",
+  "，約 3 分鐘後會有 K 線資料，好了會自動顯示。": "。約3分後にチャートデータが揃い、自動で表示されます。",
+  "只從這個分類移除，其他分類的同一檔不動": "このリストからのみ削除（他のリストの同じ銘柄はそのまま）",
+  "這兩類不放手動加入的股票": "この2つのリストには手動で追加しません", "已從「": "「", "」移除 ": "」から削除：",
+  "按下方「Create」送出後，約 1 分鐘會出現新分類。": "下の「Create」を押すと、約1分で新しいリストが表示されます。",
+  "在 GitHub 按「Create」送出後，約 1 分鐘會出現「": "GitHub で「Create」を押すと、約1分で「", "」分類（重新整理網頁）。": "」リストが表示されます（ページを再読み込み）。",
+  "已新增「": "「", "」分類。在這個分類下搜尋並加入股票，就會放進來。": "」リストを追加しました。このリストで銘柄を検索・追加するとここに入ります。",
+  "已刪除「": "「", "」分類。": "」リストを削除しました。", "按下方「Create」送出後，約 3 分鐘會出現在網站的自選清單。": "下の「Create」を押すと、約3分でウォッチリストに表示されます。",
+  "已開啟 GitHub": "GitHub を開きました", "在 GitHub 按「Create」送出後，": "GitHub で「Create」を押すと、", "約 3 分鐘後會出現在清單（重新整理網頁）。": "約3分後にリストに表示されます（ページを再読み込み）。",
+  "展開 ◂": "開く ◂", "收合 ▸": "閉じる ▸", "這檔還沒有資料。": "この銘柄のデータはまだありません。",
+  // 依規劃分析
+  "🧭 依規劃分析": "🧭 売買計画チェック", "關閉 ✕": "閉じる ✕", "估值（預估本益比與 PEG）": "バリュエーション（予想PERと PEG）",
+  "紅燈（任一項＝建議不做）": "赤信号（1つでも該当＝見送り推奨）", "黃燈（2 項以上＝建議暫緩）": "黄信号（2つ以上＝様子見推奨）",
+  "紅燈 ": "赤信号 ", "黃燈 ": "黄信号 ", "項：建議不做": "件：見送り推奨", "項：建議暫緩": "件：様子見推奨",
+  "資料不足，不判定（缺：": "データ不足のため判定なし（不足：", "未觸發風險門檻（黃燈 ": "リスク基準に該当なし（黄信号 ", "項）": "件）",
+  "近四季合計虧損": "直近4四半期の合計が赤字", "沒有近四季 EPS": "直近4四半期 EPS なし", "近四季 EPS ": "直近4四半期 EPS ",
+  "近 3 個月營收年減逾 20%": "直近3ヶ月の売上高が前年比20%超の減少", "年增 ": "前年比 ", "（最新一個月 ": "（最新月 ", "沒有營收資料": "売上高データなし",
+  "PEG 大於 2": "PEG が 2 超", "預估明年仍虧損（EPS ": "来期も赤字予想（EPS ", "），PEG 算不出來": "）、PEG は算出不可",
+  "預估獲利零成長或衰退，PEG 算不出來（見黃燈）": "利益が横ばい・減益予想のため PEG は算出不可（黄信号を参照）", "沒有預估 EPS": "予想 EPS なし",
+  "處置股、注意股、全額交割股": "処置銘柄・注意銘柄・全額決済銘柄", "名單抓不到": "リストを取得できません", "都不是": "いずれも該当なし",
+  "美股不適用": "米国株は対象外", "近一個月漲逾 30%": "直近1ヶ月で30%超の上昇", "近 21 個交易日 ": "直近21営業日 ",
+  "日均量低於 500 張": "1日平均出来高が500単位（50万株）未満", "非金融股負債比超過 70%": "非金融株で負債比率が70%超",
+  "金融股不適用": "金融株は対象外", "負債比 ": "負債比率 ", "沒有負債資料": "負債データなし", "兩週內有財報或法說會": "2週間以内に決算発表・説明会",
+  "天後）": "日後）", "沒有日期": "日付なし", "所屬產業已佔總資產逾 50%": "同じ業種が総資産の50%超",
+  "網站沒有你的持股，請在持股程式的「資產配置」確認": "サイトには保有データがないため、保有株プログラムの「資産配分」で確認してください",
+  "PEG 1.5–2，或預估獲利零成長、衰退": "PEG 1.5〜2、または利益が横ばい・減益予想", "沒有預估成長率": "予想成長率なし", "預估明年仍虧損": "来期も赤字予想",
+  "預估成長 ": "予想成長率 ", "財報申報期限（推估）": "決算提出期限（推定）", "法說": "説明会", "財報": "決算",
+  "預估 EPS": "予想 EPS", "（成長 ": "（成長率 ", "位分析師": "人のアナリスト", "缺資料": "データなし", "預估本益比": "予想PER",
+  "倍；預估下修 30% 時 ": "倍、予想が30%下方修正された場合 ", "（超過 3 個月，偏舊）": "（3ヶ月超、古い）",
+  "Yahoo Finance 分析師共識（下一會計年度）": "Yahoo Finance アナリスト予想平均（来期）", "Eason 提供": "Eason 提供",
+  "股價在上方 ": "株価はその上 ", "股價在下方 ": "株価はその下 ", "在季線上方 ": "60日線の上 ", "在季線下方 ": "60日線の下 ",
+  "日均量是 20 日均量的 ": "日平均出来高は20日平均の ", "日低 ": "日安値 ", "日高 ": "日高値 ", "、60 日低 ": "、60日安値 ", "、60 日高 ": "、60日高値 ",
+  "市場情緒": "市場センチメント", "加權指數": "加権指数", "偏低、市場樂觀": "低め・楽観", "偏高、市場緊張": "高め・警戒", "很高、恐慌": "非常に高い・恐怖",
+  "三大法人（近 5 日）": "三大法人（直近5日）", "外資 ": "外国人 ", "、投信 ": "、投信 ", "、自營商 ": "、自己売買 ", "融資（近 5 日）": "信用買い残（直近5日）",
+  " 張，餘額 ": " 単位、残高 ", "公開資訊觀測站": "公開情報観測所（MOPS）", "SEC 公告": "SEC 開示", "Yahoo 新聞": "Yahoo ニュース",
+  "Yahoo Finance 新聞": "Yahoo Finance ニュース",
+  "⚪ 缺資料不算通過。找標的、讀新聞和下決定，仍要你自己判斷。": "⚪ データなしは合格扱いにしません。銘柄選び、ニュースの確認、最終判断はご自身で行ってください。",
+  "高於區間": "レンジより上", "低於區間": "レンジより下", "區間內、低於中值": "レンジ内・中央値より下", "區間內、高於中值": "レンジ内・中央値より上",
+  "（中值 ": "（中央値 ", "高 ": "高値 ", "）／低 ": "）／安値 ", "倍": "倍",
+  // 合理區間說明
+  "，最新價": "、最新株価は", "區間內": "レンジ内", "估算": "時点の試算", "下修情境：": "下方修正シナリオ：", "年預估 EPS ": "年予想 EPS ",
+  "下修 ": "下方修正 ", "（手動）": "（手動）", "過去 24 個月本益比 ": "過去24ヶ月の PER ", "× 近四季 EPS ": "× 直近4四半期 EPS ", "中位 ": "中央値 ", "不適用": "対象外",
+  // 圖上
+  "這檔沒有 60 分 K 資料": "この銘柄には60分足データがありません", "沒有資料": "データなし", "延伸到最新一根 K 棒": "最新のローソク足まで延長",
+  "　開 ": "　始値 ", "　高 ": "　高値 ", "　低 ": "　安値 ", "　收 ": "　終値 ", "　量 ": "　出来高 ", "　柱 ": "　ヒスト ",
+  "主力：": "主な事業：", "這檔還沒有資料（新加入的股票要等下一次自動更新）": "この銘柄のデータはまだありません（新規追加した銘柄は次回の自動更新後に表示）",
+  "金鑰（已設定）": "トークン（設定済み）", "設定 GitHub 金鑰（加入不用另開頁面）": "GitHub トークンを設定（追加時に別ページ不要）",
+  "金鑰已儲存。之後加入、移除股票會直接完成。": "トークンを保存しました。今後は銘柄の追加・削除がこの画面で完了します。", "已清除金鑰。": "トークンを削除しました。",
+  "報價更新：": "株価更新：", "資料來源 Yahoo Finance，盤中約每 30 分鐘更新，僅供參考。": "データ出所 Yahoo Finance。取引時間中は約30分ごとに更新。参考情報です。",
+  "抓不到：": "取得できなかった銘柄：", "讀不到資料，請稍後重新整理": "データを読み込めません。しばらくしてから再読み込みしてください",
+  "年線": "240日線", "季線": "60日線", "水平線": "水平線",
+  // 產業別（證交所分類）
+  "半導體業": "半導体", "電子零組件業": "電子部品", "電腦及週邊設備業": "PC・周辺機器", "其他電子業": "その他電子", "通信網路業": "通信ネットワーク",
+  "化學工業": "化学", "電機機械": "電気機械", "通訊設備": "通信機器", "光電業": "光学・オプトエレクトロニクス", "金融保險業": "金融・保険",
+};
+const JA_RE = [[/（(\d+) 檔）/g, "（$1 銘柄）"], [/(\d[\d,.]*) 張/g, "$1 単位"], [/ 日均量 /g, " 日平均出来高 "], [/的 ([\d.]+) 倍/g, "$1 倍"]];
+let jaRe = null;
+function trJa(s) {
+  const t = s.trim();
+  if (!t) return s;
+  if (JA_EXACT[t] != null) return s.replace(t, JA_EXACT[t]);
+  if (!/[\u4e00-\u9fff]/.test(s)) return s;
+  if (!jaRe) jaRe = new RegExp(Object.keys(JA).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  let o = s.replace(jaRe, m => JA[m]);
+  for (const [re, r] of JA_RE) o = o.replace(re, r);
+  return o;
+}
+const RAW = ".nm, .nt, #title, #biz, .vd:not(.pv), .ana td.raw, .fr .raw, .grp.raw";
+function trText(n) {   // 同一個節點已經翻過就不再翻（避免「出來高」又被換成「出來高値」）
+  if (n.__ja === n.nodeValue) return;
+  const v = trJa(n.nodeValue); n.__ja = v; if (v !== n.nodeValue) n.nodeValue = v;
+}
+function trAttr(e, a) {
+  const v = e.getAttribute(a); e.__jaA = e.__jaA || {};
+  if (e.__jaA[a] === v) return;
+  const t = trJa(v); e.__jaA[a] = t; if (t !== v) e.setAttribute(a, t);
+}
+function i18n(root) {
+  if (LANG !== "ja" || !root) return;
+  if (root.nodeType === 3) { const p = root.parentElement; if (p && !p.closest(RAW)) trText(root); return; }
+  if (root.nodeType !== 1 || root.closest(RAW) || root.tagName === "SCRIPT" || root.tagName === "STYLE") return;
+  for (const a of ["title", "placeholder"]) if (root.hasAttribute(a)) trAttr(root, a);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: n => n.nodeType === 1 && (n.matches(RAW) || n.tagName === "SCRIPT" || n.tagName === "STYLE") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  let n; while ((n = w.nextNode())) {
+    if (n.nodeType === 3) trText(n);
+    else for (const a of ["title", "placeholder"]) if (n.hasAttribute(a)) trAttr(n, a);
+  }
+}
+if (LANG === "ja") {
+  document.documentElement.lang = "ja";
+  new MutationObserver(ms => { for (const m of ms) {
+    if (m.type === "characterData") i18n(m.target);
+    else if (m.type === "attributes") i18n(m.target);
+    else m.addedNodes.forEach(i18n);
+  } }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["title", "placeholder"] });
+  i18n(document.body);
+  const fixTitle = () => { const t = trJa(document.title).replace(/ - 株価チャート$/, " - 株価チャート"); if (t !== document.title) document.title = t; };
+  new MutationObserver(fixTitle).observe(document.querySelector("title"), { childList: true }); fixTitle();
+}
+$("langBtn").textContent = LANG === "ja" ? "中文" : "日本語";
+$("langBtn").title = LANG === "ja" ? "切換成中文" : "日本語に切り替え";
+$("langBtn").onclick = () => { const u = new URL(location.href); u.searchParams.set("lang", LANG === "ja" ? "zh" : "ja"); location.href = u.toString(); };
 
 (async function init() {
   applyUI();
