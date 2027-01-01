@@ -143,41 +143,10 @@
     .sub { flex-basis:92px; }
     aside { position:fixed; z-index:10; height:100vh; box-shadow:0 0 20px rgba(0,0,0,.25); }
     .bar .quote { width:100%; order:5; }
-    .bar.fold > :not(#toggle):not(.nav):not(.tblock):not(.quote):not(#foldBtn) { display:none; }
+    .bar.fold > :not(#toggle):not(.tblock):not(.quote):not(#foldBtn) { display:none; }
     .bar.fold .biz { display:none; }
   }
   #foldBtn { display:none; }
-  main.pfmode .body { display:none; }
-  main.pfmode .bar > :not(#toggle):not(.nav):not(#theme):not(.sp) { display:none; }
-  .pf { flex:1; overflow:auto; padding:14px 18px 30px; }
-  .pf .login { max-width:460px; margin:40px auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; line-height:1.6; }
-  .pf .login input { width:100%; box-sizing:border-box; padding:8px; margin:8px 0; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); }
-  .pf .login .err { color:#e03131; font-size:13px; }
-  .pf .login ol { padding-left:20px; font-size:13px; color:var(--muted); margin:8px 0 0; }
-  .pf .login a, .pf a { color:var(--acc); }
-  .pf .top { display:flex; flex-wrap:wrap; gap:10px; align-items:stretch; }
-  .pf .kpi { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:8.5rem; flex:1 1 8.5rem; }
-  .pf .kpi .l { color:var(--muted); font-size:12px; } .pf .kpi .v { font-size:clamp(16px,2.2vw,22px); font-weight:600; margin-top:2px; }
-  .pf .kpi .s { font-size:12px; margin-top:2px; }
-  .pf .meta { color:var(--muted); font-size:12px; margin:8px 0 14px; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
-  .pf .meta button { font-size:12px; }
-  .pf h3 { font-size:14px; margin:18px 0 8px; display:flex; gap:10px; align-items:center; }
-  .pf .brk { display:flex; flex-wrap:wrap; gap:10px; }
-  .pf .bc { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; flex:1 1 13rem; font-size:13px; }
-  .pf .bc b { font-size:14px; } .pf .bc .r { display:flex; justify-content:space-between; gap:8px; }
-  .pf .bc .r span:first-child { color:var(--muted); white-space:nowrap; }
-  .pf .bc .r span:last-child { text-align:right; }
-  .pf .warn { color:#e8590c; font-weight:600; } .pf .bad { color:#e03131; font-weight:600; }
-  .pf .tw { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
-  .pf table { border-collapse:collapse; width:100%; font-size:13px; white-space:nowrap; }
-  .pf th, .pf td { padding:6px 10px; text-align:right; border-bottom:1px solid var(--line); }
-  .pf th { background:var(--panel); color:var(--muted); font-weight:500; position:sticky; top:0; cursor:pointer; user-select:none; }
-  .pf th:first-child, .pf td:first-child { text-align:left; position:sticky; left:0; background:var(--bg); }
-  .pf th:first-child { background:var(--panel); z-index:1; }
-  .pf tr.g td { background:var(--panel); font-weight:600; }
-  .pf tbody tr:not(.g):hover td { background:var(--hi); cursor:pointer; }
-  .pf .sub2 { color:var(--muted); font-size:11px; }
-  .pf #pfChart { height:260px; border:1px solid var(--line); border-radius:8px; }
   @media (max-width: 760px) { #foldBtn { display:inline-block; margin-left:auto; } }
 </style>
 </head>
@@ -200,7 +169,6 @@
   <main>
     <div class="bar">
       <button id="toggle" title="顯示／隱藏自選清單">☰</button>
-      <span class="seg nav" id="nav"><button data-v="chart">📈 看盤</button><button data-v="pf">💼 持股</button></span>
       <span class="tblock"><span class="title" id="title">載入中…</span><span class="ind" id="ind"></span><span class="biz" id="biz"></span></span>
       <button id="foldBtn" title="收起／展開功能鍵">⚙ 功能 ▾</button>
       <span class="quote" id="quote"></span>
@@ -236,7 +204,6 @@
     </div>
     <div class="ana" id="ana"></div>
     </div>
-    <div class="pf" id="pf" hidden></div>
   </main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
@@ -1000,163 +967,6 @@ document.querySelectorAll("#mas button").forEach(b => b.onclick = () => {
 document.querySelectorAll("#inds button").forEach(b => b.onclick = () => {
   S.inds[b.dataset.k] = !S.inds[b.dataset.k]; save(); applyUI(); draw(); });
 $("fairBtn").onclick = () => { S.fair = !S.fair; save(); applyUI(); draw(); };
-// ---------- 💼 持股（資料在私人 repo Stock-vault，用 GitHub 金鑰登入） ----------
-const VAULT = REPO.split("/")[0] + "/Stock-vault";
-let PF = null, pfChart = null;
-async function vaultGet(tok) {
-  const h = { Authorization: `Bearer ${tok}`, Accept: "application/vnd.github+json" };
-  const repo = await fetch(`https://api.github.com/repos/${VAULT}`, { headers: h, cache: "no-store" });
-  if (repo.status === 401) throw new Error("金鑰無效或已過期");
-  if (!repo.ok) throw new Error(`這把金鑰看不到 ${VAULT}（repo 還沒建立，或金鑰沒有加入這個 repo）`);
-  const r = await fetch(`https://api.github.com/repos/${VAULT}/contents/portfolio.json`,
-    { headers: { ...h, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
-  if (r.status === 404) throw new Error("已登入，但還沒有持股資料：請在電腦的持股程式按「☁ 同步到看盤網站 → 立即同步」");
-  if (!r.ok) throw new Error("讀取持股資料失敗（" + r.status + "）");
-  return r.json();
-}
-function setView(v) {
-  S.view = v; save();
-  document.querySelector("main").classList.toggle("pfmode", v === "pf");
-  $("pf").hidden = v !== "pf";
-  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === (v || "chart")));
-  if (v === "pf") openPF(); else if (chart) setTimeout(() => window.dispatchEvent(new Event("resize")), 0);
-  if (location.hash !== (v === "pf" ? "#pf" : "")) history.replaceState(null, "", v === "pf" ? "#pf" : location.pathname + location.search);
-}
-document.querySelectorAll("#nav button").forEach(b => b.onclick = () => setView(b.dataset.v));
-function pfLogin(msg) {
-  document.title = "持股 - 看盤";
-  $("pf").innerHTML = `<div class="login"><b>💼 持股登入</b>
-    <div>持股資料放在你的私人 repo <code>${VAULT}</code>，要用 GitHub 金鑰登入；金鑰只存在這台裝置的瀏覽器。</div>
-    <input id="pfTok" type="password" placeholder="github_pat_…" autocomplete="off" value="">
-    <div style="display:flex;gap:8px;align-items:center"><button id="pfGo">登入</button><span class="err" id="pfErr">${msg || ""}</span></div>
-    <ol><li>第一次使用：在 GitHub 建立私人 repo <b>Stock-vault</b></li>
-    <li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">編輯你的金鑰</a>，Repository access 加入 Stock-vault，Contents 設「Read and write」</li>
-    <li>電腦的持股程式：側邊欄「☁ 同步到看盤網站」貼上同一把金鑰，按「立即同步」</li></ol></div>`;
-  const go = async () => {
-    const t = $("pfTok").value.trim(); if (!t) return;
-    $("pfErr").textContent = "登入中…";
-    try { PF = await vaultGet(t); try { localStorage.setItem(TOKKEY, t); } catch (e) {} renderPF(); }
-    catch (e) { $("pfErr").textContent = e.message; }
-  };
-  $("pfGo").onclick = go; $("pfTok").onkeydown = e => { if (e.key === "Enter") go(); };
-}
-async function openPF(force) {
-  const t = getTok();
-  if (!t) return pfLogin();
-  if (PF && !force) return renderPF();
-  $("pf").innerHTML = `<div class="meta">讀取持股中…</div>`;
-  try { PF = await vaultGet(t); renderPF(); } catch (e) { pfLogin(e.message); }
-}
-function pfPrice(p) {   // 網站每 30 分鐘更新的報價優先；清單裡沒有的股票用同步當時的價格
-  const q = QUOTES[p.sym];
-  if (q && q.last != null) return { price: q.last, prev: q.prev, live: true, date: q.date };
-  return { price: p.price, prev: p.prev, live: false };
-}
-function renderPF() {
-  document.title = "持股 - 看盤";
-  const fx = PF.fx || 0, rate = b => b.currency === "USD" ? fx : 1;
-  const money = v => v == null ? "—" : fmt(Math.round(v), 0);
-  const sg = v => v == null ? "" : v > 0 ? "up" : v < 0 ? "down" : "";
-  const pc = v => v == null ? "—" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
-  let G = { value: 0, costBal: 0, cost: 0, mv: 0, today: 0, stale: 0, miss: 0 };
-  const brokers = PF.brokers.map(b => {
-    const r = rate(b);
-    const rows = b.positions.map(p => {
-      const q = pfPrice(p), mv = q.price != null ? q.price * p.qty : null;
-      if (!q.live && q.price != null) G.stale++; if (q.price == null) G.miss++;
-      return { ...p, ...q, mv, pnl: mv != null ? mv - p.cost : null, today: q.price != null && q.prev ? (q.price - q.prev) * p.qty : 0,
-               pledgedMv: q.price != null ? q.price * (p.pledged || 0) : 0, broker: b.name, cur: b.currency, rate: r };
-    });
-    const mv = rows.reduce((a, x) => a + (x.mv || 0), 0), cost = rows.reduce((a, x) => a + x.cost, 0);
-    const t = { mv, cost, value: mv + b.cash + b.settle - (b.loan || 0), costBal: cost + b.cash + b.settle - (b.loan || 0),
-                today: rows.reduce((a, x) => a + x.today, 0), pledgedMv: rows.reduce((a, x) => a + x.pledgedMv, 0) };
-    t.maint = b.loan ? t.pledgedMv / b.loan * 100 : null;
-    for (const k of ["value", "costBal", "cost", "mv", "today"]) G[k] += t[k] * r;
-    return { b, rows, t };
-  });
-  const ret = G.costBal ? (G.value / G.costBal - 1) * 100 : null;
-  const synced = PF.synced ? new Date(PF.synced).toLocaleString("zh-TW", { hour12: false }) : "—";
-  const live = Object.values(QUOTES).map(q => q.date).filter(Boolean).sort().pop();
-  let h = `<div class="top">
-    <div class="kpi"><div class="l">總價值</div><div class="v">${money(G.value)}</div><div class="s ${sg(G.today)}">最近交易日 ${G.today >= 0 ? "+" : ""}${money(G.today)}</div></div>
-    <div class="kpi"><div class="l">成本加餘額</div><div class="v">${money(G.costBal)}</div><div class="s ${sg(ret)}">報酬 ${pc(ret)}</div></div>
-    <div class="kpi"><div class="l">股票現值</div><div class="v">${money(G.mv)}</div><div class="s">成本 ${money(G.cost)}</div></div>
-    <div class="kpi"><div class="l">股票損益</div><div class="v ${sg(G.mv - G.cost)}">${G.mv - G.cost >= 0 ? "+" : ""}${money(G.mv - G.cost)}</div><div class="s ${sg(G.mv - G.cost)}">${pc(G.cost ? (G.mv / G.cost - 1) * 100 : null)}</div></div>
-  </div>
-  <div class="meta"><span>台幣計價${fx ? `，美元匯率 ${fx.toFixed(2)}（同步時）` : ""}</span><span>股數、成本、現金：${synced} 同步</span>
-    <span>股價：網站最新報價${G.stale ? `；${G.stale} 檔不在自選清單，用同步時的價格` : ""}${G.miss ? `；${G.miss} 檔沒有價格` : ""}</span>
-    <button id="pfRe">重新讀取</button><button id="pfOut">登出</button></div>`;
-  h += `<h3>各帳戶</h3><div class="brk">` + brokers.map(({ b, t }) => {
-    const cur = b.currency === "USD" ? "US$" : "";
-    let lo = "";
-    if (b.loan) {
-      const cls = t.maint < b.maint_line ? "bad" : t.maint < b.maint_line + 20 ? "warn" : "";
-      lo = `<div class="r"><span>擔保借款</span><span>${cur}${money(b.loan)}</span></div>
-            <div class="r"><span>擔保品市值</span><span>${cur}${money(t.pledgedMv)}</span></div>
-            <div class="r"><span>擔保維持率</span><span class="${cls}">${t.maint.toFixed(1)}%（警戒 ${b.maint_line}%）</span></div>`;
-    }
-    return `<div class="bc"><b>${b.name}</b>
-      <div class="r"><span>總價值</span><span>${cur}${money(t.value)}</span></div>
-      <div class="r"><span>股票現值</span><span>${cur}${money(t.mv)}</span></div>
-      <div class="r"><span>現金／交割</span><span>${cur}${money(b.cash)}／${money(b.settle)}</span></div>
-      <div class="r"><span>股票損益</span><span class="${sg(t.mv - t.cost)}">${money(t.mv - t.cost)}（${pc(t.cost ? (t.mv / t.cost - 1) * 100 : null)}）</span></div>${lo}</div>`;
-  }).join("") + `</div>`;
-  // 持股明細：合併同一檔或依帳戶
-  const all = brokers.flatMap(x => x.rows);
-  let list;
-  if (S.pfByBroker) list = all;
-  else {
-    const m = {};
-    for (const r of all) {
-      const k = r.sym;
-      if (!m[k]) m[k] = { ...r, qty: 0, cost: 0, mv: r.mv == null ? null : 0, today: 0, pledged: 0, brokers: [] };
-      const a = m[k]; a.qty += r.qty; a.cost += r.cost; a.today += r.today; a.pledged += r.pledged || 0; a.brokers.push(r.broker);
-      a.mv = a.mv == null || r.mv == null ? null : a.mv + r.mv;
-    }
-    list = Object.values(m).map(a => ({ ...a, pnl: a.mv != null ? a.mv - a.cost : null }));
-  }
-  const key = S.pfSort || "mvTWD";
-  list.forEach(r => { r.mvTWD = (r.mv || 0) * r.rate; r.ret = r.pnl != null && r.cost ? r.pnl / r.cost * 100 : null;
-                      r.pct = r.price != null && r.prev ? (r.price / r.prev - 1) * 100 : null; r.share = G.mv ? r.mvTWD / G.mv * 100 : null; });
-  list.sort((a, b) => (b[key] ?? -1e18) - (a[key] ?? -1e18));
-  const cols = [["名稱", null], ["股數", "qty"], ["均價", null], ["現價", "price"], ["日漲跌", "pct"], ["市值", "mvTWD"], ["佔股票", "share"], ["損益", "pnl"], ["報酬", "ret"]];
-  h += `<h3>持股明細 <button id="pfGrp">${S.pfByBroker ? "合併同一檔" : "依帳戶分開"}</button><span class="sub2">點表頭排序、點股票看 K 線</span></h3>
-    <div class="tw"><table><thead><tr>${cols.map(([t, k]) => `<th data-k="${k || ""}">${t}${k && k === key ? " ▾" : ""}</th>`).join("")}</tr></thead><tbody>` +
-    list.map(r => {
-      const d = digits(r.price), cur = r.cur === "USD" ? "US$" : "", cls = isTW(r.sym) ? "" : "us-";
-      const dc = r.pct == null ? "" : r.pct > 0 ? cls + "up" : r.pct < 0 ? cls + "down" : "";
-      const who = S.pfByBroker ? r.broker : r.brokers.length > 1 ? r.brokers.join("、") : r.brokers[0];
-      return `<tr data-s="${r.sym}"><td>${r.pledged ? "🔒 " : ""}${r.name} <span class="sub2">${r.code}　${who}</span></td>
-        <td>${fmt(r.qty, r.qty % 1 ? 2 : 0)}</td><td>${fmt(r.cost / r.qty, d)}</td>
-        <td>${fmt(r.price, d)}${r.live || r.price == null ? "" : " <span class=sub2>同步價</span>"}</td><td class="${dc}">${pc(r.pct)}</td>
-        <td>${cur}${money(r.mv)}</td><td>${r.share == null ? "—" : r.share.toFixed(1) + "%"}</td>
-        <td class="${sg(r.pnl)}">${cur}${money(r.pnl)}</td><td class="${sg(r.ret)}">${pc(r.ret)}</td></tr>`;
-    }).join("") + `</tbody></table></div>`;
-  h += `<h3>資產走勢</h3><div id="pfChart"></div><div class="meta"><span style="color:#2962ff">━ 總價值</span><span style="color:#ff9800">━ 成本加餘額</span><span>每天一點，最後一點是現在的估算</span></div>`;
-  $("pf").innerHTML = h;
-  $("pfRe").onclick = () => openPF(true);
-  $("pfOut").onclick = () => { try { localStorage.removeItem(TOKKEY); } catch (e) {} PF = null; pfLogin("已登出這台裝置"); };
-  $("pfGrp").onclick = () => { S.pfByBroker = !S.pfByBroker; save(); renderPF(); };
-  $("pf").querySelectorAll("th[data-k]").forEach(th => th.onclick = () => { if (th.dataset.k) { S.pfSort = th.dataset.k; save(); renderPF(); } });
-  $("pf").querySelectorAll("tbody tr[data-s]").forEach(tr => tr.onclick = () => { setView("chart"); select(tr.dataset.s); });
-  // 走勢圖
-  if (pfChart) { pfChart.remove(); pfChart = null; }
-  const cs = getComputedStyle(document.body);
-  pfChart = LightweightCharts.createChart($("pfChart"), { autoSize: true,
-    layout: { background: { color: cs.getPropertyValue("--bg").trim() }, textColor: cs.getPropertyValue("--text").trim() },
-    grid: { vertLines: { color: cs.getPropertyValue("--line").trim() }, horzLines: { color: cs.getPropertyValue("--line").trim() } },
-    rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false },
-    localization: { priceFormatter: v => fmt(Math.round(v), 0) } });
-  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" });
-  const pts = (PF.history || []).filter(r => r["日期"] && r["總價值"] != null).map(r => ({ d: String(r["日期"]).slice(0, 10), v: +r["總價值"], c: +r["成本加餘額"] }));
-  const last = pts.length && pts[pts.length - 1].d === today ? pts.pop() : null;
-  pts.push({ d: today, v: G.value, c: G.costBal });
-  const v = pfChart.addLineSeries({ color: "#2962ff", lineWidth: 2 }), c = pfChart.addLineSeries({ color: "#ff9800", lineWidth: 2 });
-  v.setData(pts.map(x => ({ time: x.d, value: x.v }))); c.setData(pts.filter(x => !isNaN(x.c)).map(x => ({ time: x.d, value: x.c })));
-  pfChart.timeScale().fitContent();
-}
-window.addEventListener("hashchange", () => setView(location.hash === "#pf" ? "pf" : "chart"));
-
 function applyFold() {
   document.querySelector(".bar").classList.toggle("fold", S.fold !== false);
   $("foldBtn").textContent = S.fold !== false ? "⚙ 功能 ▾" : "⚙ 收起 ▴";
@@ -1222,8 +1032,7 @@ document.addEventListener("keydown", e => {
   } catch (e) { $("title").textContent = "讀不到資料，請稍後重新整理"; return; }
   renderList();
   const all = WL.groups.flatMap(g => g.items.map(x => x[0]));
-  await select(all.includes(S.sym) ? S.sym : all[0]);
-  setView(location.hash === "#pf" ? "pf" : location.hash === "#chart" ? "chart" : S.view || "chart");
+  select(all.includes(S.sym) ? S.sym : all[0]);
 })();
 </script>
 </body>
